@@ -1,5 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Download, PencilLine } from 'lucide-react';
+import { Download, PencilLine, FileSpreadsheet } from 'lucide-react';
+import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
+import { companyHead } from '../../lib/pdfCommon.js';
+import ImportDialog from '../../components/ImportDialog.jsx';
+import * as importers from '../../lib/importers.js';
 import { useApp } from '../../components/AppContext.jsx';
 import { useAsync } from '../../components/hooks.js';
 import { useToast } from '../../components/Toast.jsx';
@@ -72,6 +76,8 @@ export default function TeamAttendance() {
   const today = todayIST();
   const [ym, setYm] = useState(monthOf(today));
   const [cell, setCell] = useState(null);
+  const [person, setPerson] = useState(null);
+  const [imp, setImp] = useState(false);
   const emps = useAsync(() => api.listEmployees(), []);
   const att = useAsync(() => api.listAttendance({ from: monthStart(ym), to: monthEnd(ym) }), [ym]);
   const leaves = useAsync(() => api.listLeaves(), []);
@@ -92,14 +98,14 @@ export default function TeamAttendance() {
   };
   const downloadPdf = async () => {
     const { attendancePdf } = await import('../../lib/reportPdf.js');
-    saveBytes(await attendancePdf({ ym, offices, settings, brand, company: settings.company_name, people: rows }), `Attendance-all-${ym}.pdf`);
+    saveBytes(await attendancePdf({ ym, offices, settings, brand, company: settings.company_name, head: companyHead(settings, 'letter'), people: rows }), `Attendance-all-${ym}.pdf`);
     toast.success('Team attendance report downloaded', { detail: `${monthLabel(ym)} · ${rows.length} people · PDF` });
   };
 
   return (
     <div>
       <PageHeader title="Team attendance" subtitle={`Tap any cell to see punches or correct the day.${flagged ? ` ${flagged} missed punch-out${flagged > 1 ? 's' : ''} to review (red outline).` : ''}`}
-        actions={<><MonthSwitcher value={ym} onChange={setYm} max={monthOf(today)} /><button className="btn-outline" onClick={download} disabled={!rows}><Download className="w-4 h-4" />Excel</button><button className="btn-outline" onClick={downloadPdf} disabled={!rows}><Download className="w-4 h-4" />PDF</button></>} />
+        actions={<><MonthSwitcher value={ym} onChange={setYm} max={monthOf(today)} /><button className="btn-outline" onClick={() => setImp(true)}><FileSpreadsheet className="w-4 h-4" />Import</button><button className="btn-outline" onClick={download} disabled={!rows}><Download className="w-4 h-4" />Excel</button><button className="btn-outline" onClick={downloadPdf} disabled={!rows}><Download className="w-4 h-4" />PDF</button></>} />
       <ErrorNote error={emps.error || att.error || leaves.error} onRetry={att.reload} />
       <section className="card overflow-hidden">
         {!rows ? <div className="p-5"><Skeleton className="h-80" /></div> : (
@@ -120,7 +126,7 @@ export default function TeamAttendance() {
                 {rows.map((r) => (
                   <tr key={r.employee.id} className="group">
                     <td className="sticky left-0 z-10 bg-surface group-hover:bg-surface-2 px-4 py-1.5 border-b border-line/50">
-                      <div className="font-medium text-[14px] truncate max-w-[140px] sm:max-w-[190px]">{r.employee.full_name}</div>
+                      <button className="font-medium text-[14px] truncate max-w-[140px] sm:max-w-[190px] text-left hover:text-cobalt dark:hover:text-cobalt-300 underline-offset-2 hover:underline" onClick={() => setPerson(r)}>{r.employee.full_name}</button>
                       <div className="text-muted text-[11px]">{r.employee.emp_code}</div>
                     </td>
                     {r.days.map((d) => {
@@ -147,7 +153,46 @@ export default function TeamAttendance() {
         )}
         <div className="px-5 py-4 border-t border-line/70 flex flex-wrap gap-x-6 gap-y-2 items-center"><Legend compact /><span className="text-[12px] text-muted inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-cobalt" />Corrected by HR</span></div>
       </section>
+      <ImportDialog open={imp} onClose={() => setImp(false)} title="Import attendance" subtitle="Bring in attendance from your previous software. Leave rows update the leave tracker." noun="day"
+        templateName="Attendance-import-template.xlsx" makeTemplate={async () => importers.attendanceTemplate()}
+        parse={(rws) => importers.parseAttendance(rws, emps.data || [])}
+        columns={[{ label: 'ID', get: (d) => d.emp_code }, { label: 'Name', get: (d) => d.name }, { label: 'Date', get: (d) => d.date && fmtDate(d.date) }, { label: 'Status', get: (d) => STATUS[d.status]?.label }, { label: 'In', get: (d) => d.tin }, { label: 'Out', get: (d) => d.tout }]}
+        importRows={async (list) => { const r = await api.importAttendance({ attendance: list.filter((d) => d.attendance).map((d) => d.attendance), leaves: list.filter((d) => d.leave).map((d) => d.leave) }); att.reload(); leaves.reload(); return r.attendance + r.leaves; }} />
+      {person && <PersonModal r={person} ym={ym} onClose={() => setPerson(null)} />}
       {cell && <Correct cell={cell} onClose={() => setCell(null)} onSaved={att.reload} />}
     </div>
+  );
+}
+
+function PersonModal({ r, ym, onClose }) {
+  const s = r.summary;
+  const parts = [['Present', s.present, '#1F9D6B'], ['Half day', s.half_day, '#E0A526'], ['Paid leave', s.paid_leave, '#6D5EF0'], ['Unpaid leave', s.unpaid_leave, '#B4532A'], ['Absent', s.absent, '#E1574C'], ['Holiday', s.holiday, '#4FB3D9'], ['Week off', s.week_off, '#8B93A1']].filter(([, v]) => v > 0);
+  const notable = r.days.filter((d) => ['absent', 'half_day', 'paid_leave', 'half_paid_leave', 'unpaid_leave', 'half_unpaid_leave', 'missed_punch', 'late_pending'].includes(d.status) || d.late || d.workedOnLeave);
+  return (
+    <Modal open onClose={onClose} wide title={r.employee.full_name} subtitle={`${r.employee.emp_code} · ${monthLabel(ym)}`}>
+      <div className="grid sm:grid-cols-[220px_1fr] gap-5 items-center pb-2">
+        <div className="h-[220px]">
+          <ResponsiveContainer width="100%" height="100%">
+            <PieChart>
+              <Pie data={parts.map(([name, value, color]) => ({ name, value, color }))} dataKey="value" nameKey="name" innerRadius={58} outerRadius={96} paddingAngle={2} stroke="none" animationDuration={700}>
+                {parts.map(([n, , c]) => <Cell key={n} fill={c} />)}
+              </Pie>
+              <Tooltip contentStyle={{ background: '#15233F', border: 'none', borderRadius: 12, color: '#fff' }} itemStyle={{ color: '#fff' }} formatter={(v, n) => [`${v} day${v === 1 ? '' : 's'}`, n]} />
+            </PieChart>
+          </ResponsiveContainer>
+        </div>
+        <dl className="grid grid-cols-2 gap-x-5 gap-y-3 text-[14px]">
+          {parts.map(([k, v, c]) => <div key={k}><dt className="text-muted flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{ background: c }} />{k}</dt><dd className="font-display font-bold text-xl num">{v}</dd></div>)}
+          <div><dt className="text-muted">Late marks</dt><dd className={`font-display font-bold text-xl num ${s.late_marks > 3 ? 'text-absent' : ''}`}>{s.late_marks}</dd></div>
+          <div><dt className="text-muted">Loss of pay</dt><dd className={`font-display font-bold text-xl num ${s.lop_days ? 'text-absent' : ''}`}>{s.lop_days}</dd></div>
+          {s.worked_on_leave > 0 && <div className="col-span-2 text-[13px] text-muted">Worked {s.worked_on_leave} day{s.worked_on_leave === 1 ? '' : 's'} during approved leave — not taken from the balance.</div>}
+        </dl>
+      </div>
+      {notable.length > 0 && (
+        <ul className="divide-y divide-line/60 rounded-2xl border border-line/70 mb-4">
+          {notable.map((d) => <li key={d.date} className="flex items-center gap-3 px-4 py-2.5 text-[14px]"><span className="w-24 num text-muted">{fmtDate(d.date, { noYear: true })} · {dayName(d.date).slice(0, 3)}</span><span className="flex-1">{STATUS[d.status]?.label}{d.late ? ' · late' : ''}{d.workedOnLeave ? ' · worked on leave' : ''}</span></li>)}
+        </ul>
+      )}
+    </Modal>
   );
 }

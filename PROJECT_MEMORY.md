@@ -82,10 +82,33 @@ React 19 + Vite 6, Tailwind 3, Framer Motion, Recharts, lucide-react, HashRouter
 - **Monthly job:** `.github/workflows/payslips.yml` runs on the 5th at 09:00 IST (cron `30 3 5 * *`). Manual options: month, employee ID, resend, dry run (PDFs uploaded as an artifact). 2.5 s between emails; anyone already emailed is skipped.
 - **Deploy:** `.github/workflows/deploy.yml` runs on push to `main`: builds and publishes `dist/` to GitHub Pages (Pages source: GitHub Actions).
 
+## Rules and features added in v3 (Dec 2026)
+- **Office hours:** 10:00–19:00 with a 15-minute grace. A full day means in by 10:15 (or an accepted late mark) and out at or after 18:45. Anything else with punches is a half day.
+- **Short Saturdays:** the 1st and 3rd Saturdays run 10:00–14:00 (full day = in by 10:15, out from 13:45). Leave on them counts as 0.5. The 2nd, 4th and 5th Saturdays are normal days; Sunday is the week off. `day_weight()` in SQL and `dayWeight()` in JS encode this.
+- **Late marks:** a late mark is a punch-in after start + grace. Up to 3 a month within 60 minutes are accepted. Otherwise a reason is required and HR decides (Present or Absent).
+- **Work modes** (`work_modes`, HR-managed, e.g. Client visit and Work from home): picked in the punch-in sheet with no GPS check. When `needs_approval` is set, HR decides (`decide_mode`). The punch sheet also has a note field and a late-reason field.
+- **Regularisation:** employee requests in/out times for a day (`request_regularisation`); HR approves (`decide_regularisation`), which writes the attendance row and notifies the employee.
+- **Leave:**
+  - 1 day a month (live setting).
+  - Paid leave beyond the balance is split automatically into a paid request and an unpaid request (`apply_leave` returns `{paid_days, unpaid_days}`).
+  - A full-day leave on a day the employee punched in is not counted (`leave_used()` / `usedDays()`) and shows as "worked on leave".
+- **Profile change requests** (email, mobile, address, plus a proof file in storage bucket `proofs`): HR approves (`decide_profile_change`), which updates `employees` and the auth email, then notifies the employee (`notifications`, shown on Home).
+- **Policies page** (`/policies`, everyone): HR uploads to storage bucket `company-docs` (`company_documents`). Documents flagged `onboarding` are attached to on-boarding emails.
+- **Email:** Supabase cannot use Microsoft 365 SMTP (port 587 is blocked there), so all mail goes out from GitHub Actions.
+  - The app inserts into `outbox` (on-boarding emails; "Email payslips" in Payroll).
+  - `.github/workflows/mailer.yml` runs `scripts/mailer.mjs` every 10 minutes.
+  - The monthly job (`payslips.yml`, the 5th at 09:00 IST) emails the salary slip plus a leave report PDF.
+  - Secrets needed in the `hrms` repository: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SMTP_USER`, `SMTP_PASS`.
+- **Letterhead:** Settings → Company holds the legal name, tagline, CIN, GSTIN, phone, email, website and address. Settings → Letterhead chooses which of these appear on letters/reports and on salary slips (`companyHead()` in `pdfCommon.js`). Aadhaar is no longer printed on slips.
+- **Import attendance** (Team attendance → Import, Excel template): writes attendance rows; leave rows become approved leave requests so balances update.
+- **Team attendance:** click an employee's name for a pie chart and a breakdown of their month.
+- **Approvals** (renamed from "Leave approvals"): Leave · Late & work mode · Regularisation · Profile changes · All leave · Balances.
+- **Live data reset on 8 Dec 2026:** all attendance and leave requests were deleted at the owner's request (employees kept). Company details were filled in from the letterhead; GSTIN is still blank.
+
 ## Still to do (owner actions)
 1. Supabase → Authentication → URL Configuration: Site URL and Redirect URL = `https://adinathperpetual.github.io/hrms/`. It is still the default `localhost:3000`, so emailed links go to localhost.
 2. Supabase → Authentication → Emails → Reset Password: paste `supabase/email-templates/reset-password.html` (subject "Reset your Perpetual Capital HRMS password").
-3. Add the GitHub secrets for the payslip job. Enable Authenticated SMTP for the sending mailbox in Microsoft 365. Test with a dry run.
+3. Add the GitHub secrets for the payslip job and the mailer (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SMTP_USER`, `SMTP_PASS`). Enable Authenticated SMTP for the sending mailbox in Microsoft 365. Test with a dry run.
 4. In this repository: Settings → Pages → Source = GitHub Actions; add the secrets above.
 5. In the app: add office locations, holidays, company address and HR email; correct PC001's details; add employees (Employees → Import).
 

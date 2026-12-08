@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Download, CalendarX2, ClockAlert } from 'lucide-react';
+import { companyHead } from '../lib/pdfCommon.js';
 import RegulariseForm from '../components/RegulariseForm.jsx';
 import { LeaveStatus } from '../components/ui.jsx';
 import { useApp } from '../components/AppContext.jsx';
@@ -33,7 +34,7 @@ export default function MyAttendance() {
 
   const download = async () => {
     const { attendancePdf } = await import('../lib/reportPdf.js');
-    saveBytes(await attendancePdf({ ym, offices, settings, brand, company: settings.company_name, people: [{ employee: me, days, summary: sum }] }), `Attendance-${me.emp_code}-${ym}.pdf`);
+    saveBytes(await attendancePdf({ ym, offices, settings, brand, company: settings.company_name, head: companyHead(settings, 'letter'), people: [{ employee: me, days, summary: sum }] }), `Attendance-${me.emp_code}-${ym}.pdf`);
     toast.success('Attendance report downloaded', { detail: `${monthLabel(ym)} · summary and daily log (PDF)` });
   };
 

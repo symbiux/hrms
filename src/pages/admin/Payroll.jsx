@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Eye, Banknote, FileStack, Send } from 'lucide-react';
+import { Download, Eye, Banknote, FileStack, Send, Mail } from 'lucide-react';
 import { useApp } from '../../components/AppContext.jsx';
 import { useAsync } from '../../components/hooks.js';
 import { useToast } from '../../components/Toast.jsx';
 import { PageHeader, MonthSwitcher, ErrorNote, Skeleton, EmptyState, CountUp, Avatar } from '../../components/ui.jsx';
+import { companyHead } from '../../lib/pdfCommon.js';
 import Modal from '../../components/Modal.jsx';
 import { api, friendlyError } from '../../data/api.js';
 import { todayIST, monthOf, prevMonth, monthStart, monthEnd, monthLabel } from '../../lib/dates.js';
@@ -26,6 +27,7 @@ export default function Payroll() {
   const { settings, holidays } = useApp();
   const toast = useToast();
   const brand = useBrand();
+  const slipBrand = { ...brand, head: companyHead(settings, 'payslip') };
   const today = todayIST();
   const [ym, setYm] = useState(prevMonth(monthOf(today)));
   const [preview, setPreview] = useState(null);
@@ -54,7 +56,7 @@ export default function Payroll() {
 
   const openPreview = async (s) => {
     const { payslipPdf } = await import('../../lib/payslipPdf.js');
-    const bytes = await payslipPdf(s, brand);
+    const bytes = await payslipPdf(s, slipBrand);
     if (urlRef.current) URL.revokeObjectURL(urlRef.current);
     urlRef.current = pdfUrl(bytes);
     setPreview({ s, url: urlRef.current, bytes });
@@ -67,11 +69,18 @@ export default function Payroll() {
       toast.success(`Payslips generated for ${slips.length} employees`, { detail: `${monthLabel(ym)} · employees can now see them in Payslips. Emails go out on the 5th.` });
     } catch (e) { toast.error('Couldn’t generate payslips', { detail: friendlyError(e) }); } finally { setGen(''); }
   };
+  const emailAll = async (employeeId) => {
+    if (!employeeId && !window.confirm(`Email the ${monthLabel(ym)} salary slip and leave report to all ${slips.length} employees? Anyone already emailed for this month is skipped.`)) return;
+    try {
+      await api.queuePayslips({ month: ym, employee_code: employeeId ? slips.find((x) => x.employee.id === employeeId)?.employee.emp_code : null, resend: !!employeeId });
+      toast.success('Emails queued', { detail: `${employeeId ? 'Salary slip' : 'Salary slips'} and leave report${employeeId ? '' : 's'} go out within about 10 minutes.` });
+    } catch (e) { toast.error('Couldn’t queue the emails', { detail: friendlyError(e) }); }
+  };
   const downloadAll = async () => {
     setGen('pdf');
     try {
       const { payslipsCombinedPdf } = await import('../../lib/payslipPdf.js');
-      saveBytes(await payslipsCombinedPdf(slips, brand), `Salary-slips-${ym}.pdf`);
+      saveBytes(await payslipsCombinedPdf(slips, slipBrand), `Salary-slips-${ym}.pdf`);
       toast.success('All payslips downloaded', { detail: `${slips.length} slips in one PDF` });
     } catch (e) { toast.error('Couldn’t create the PDF', { detail: friendlyError(e) }); } finally { setGen(''); }
   };
@@ -94,6 +103,7 @@ export default function Payroll() {
           {slips && <div className="text-white/60 text-[14px] num">{slips.length} people · {slips.reduce((a, s) => a + s.lop_days, 0)} loss-of-pay days{ym === monthOf(today) ? ' · month in progress' : ''}</div>}
           <div className="flex flex-wrap gap-2">
             <button className="btn bg-white text-navy hover:bg-white/90" onClick={generateAll} disabled={!slips?.length || !!gen}><Send className="w-4 h-4" />{gen === 'save' ? 'Generating…' : 'Generate all payslips'}</button>
+            <button className="btn border border-white/25 text-white hover:bg-white/10" onClick={() => emailAll()} disabled={!slips?.length}><Mail className="w-4 h-4" />Email payslips</button>
             <button className="btn border border-white/25 text-white hover:bg-white/10" onClick={downloadAll} disabled={!slips?.length || !!gen}><FileStack className="w-4 h-4" />{gen === 'pdf' ? 'Preparing…' : 'Download all (PDF)'}</button>
           </div>
         </div>
@@ -121,7 +131,7 @@ export default function Payroll() {
                       <td className="px-2 text-right"><MoneyInput label={`Incentive for ${s.employee.full_name}`} value={s.earnings[2].amount} onCommit={(v) => saveAdj(s, 'incentive', v)} /></td>
                       <td className="px-2 text-right"><MoneyInput label={`Other deduction for ${s.employee.full_name}`} value={s.deductions[1].amount} onCommit={(v) => saveAdj(s, 'other_deduction', v)} /></td>
                       <td className="px-3 text-right font-display font-bold text-[15px] whitespace-nowrap">{inr(s.net_pay)}</td>
-                      <td className="px-3 text-right"><button className="btn-icon" onClick={() => openPreview(s)} aria-label={`Preview slip for ${s.employee.full_name}`} title="Preview slip"><Eye className="w-5 h-5" /></button></td>
+                      <td className="px-3 text-right whitespace-nowrap"><button className="btn-icon" onClick={() => emailAll(s.employee.id)} aria-label={`Email slip to ${s.employee.full_name}`} title="Email slip and leave report"><Mail className="w-5 h-5" /></button><button className="btn-icon" onClick={() => openPreview(s)} aria-label={`Preview slip for ${s.employee.full_name}`} title="Preview slip"><Eye className="w-5 h-5" /></button></td>
                     </tr>
                   );
                 })}

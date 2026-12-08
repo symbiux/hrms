@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Search, Plus, Download, Users, ChevronRight, FileSpreadsheet } from 'lucide-react';
 import ImportDialog from '../../components/ImportDialog.jsx';
+import OnboardingEmail from '../../components/OnboardingEmail.jsx';
 import * as importers from '../../lib/importers.js';
 import { useApp } from '../../components/AppContext.jsx';
 import { useAsync } from '../../components/hooks.js';
@@ -15,12 +16,13 @@ import { fmtDate, todayIST } from '../../lib/dates.js';
 
 const BLANK = { emp_code: '', full_name: '', email: '', mobile: '', dob: '', joining_date: todayIST(), aadhaar: '', pan: '', address: '', department: '', designation: '', monthly_salary: '', opening_leave: 0, role: 'employee', active: true };
 
-function EmployeeForm({ open, initial, onClose, onSaved, existing }) {
+function EmployeeForm({ open, initial, onClose, onSaved, existing, onWelcome }) {
   const toast = useToast();
   const { me, reloadBase } = useApp();
   const [f, setF] = useState(initial);
   const [err, setErr] = useState({});
   const [busy, setBusy] = useState(false);
+  const [welcome, setWelcome] = useState(!initial.id);
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e?.target ? e.target.value : e }));
   const depts = [...new Set(existing.map((e) => e.department).filter(Boolean))];
 
@@ -37,6 +39,7 @@ function EmployeeForm({ open, initial, onClose, onSaved, existing }) {
       toast.success(f.id ? 'Employee updated' : 'Employee added', { detail: f.id ? f.full_name : `${f.full_name} can now create a login with ${f.email.trim().toLowerCase()} (“First time” on the sign-in screen).` });
       if (f.id === me.id) reloadBase();
       onSaved(); onClose();
+      if (welcome) onWelcome?.({ ...f, email: f.email.trim().toLowerCase() });
     } catch (x) { toast.error('Couldn’t save', { detail: friendlyError(x) }); } finally { setBusy(false); }
   };
 
@@ -66,6 +69,9 @@ function EmployeeForm({ open, initial, onClose, onSaved, existing }) {
         <div className="sm:col-span-2 rounded-2xl bg-surface-2 px-4 py-1">
           <Toggle checked={f.active} onChange={set('active')} label="Active" hint="Inactive employees can’t sign in and get no payslip." />
         </div>
+        <div className="sm:col-span-2 rounded-2xl bg-surface-2 px-4 py-1">
+          <Toggle checked={welcome} onChange={setWelcome} label={f.id ? 'Send the on-boarding email again' : 'Send on-boarding email'} hint="Welcome message with sign-in steps and your on-boarding documents. You can edit it before it goes." />
+        </div>
       </form>
     </Modal>
   );
@@ -78,6 +84,7 @@ export default function Employees() {
   const [show, setShow] = useState('active');
   const [edit, setEdit] = useState(null);
   const [imp, setImp] = useState(false);
+  const [welcome, setWelcome] = useState(null);
 
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -137,7 +144,8 @@ export default function Employees() {
         parse={(rows) => importers.parseEmployees(rows, emps.data || [])}
         columns={[{ label: 'ID', get: (d) => d.emp_code }, { label: 'Name', get: (d) => d.full_name }, { label: 'Email', get: (d) => d.email }, { label: 'Joined', get: (d) => d.joining_date && fmtDate(d.joining_date) }, { label: 'Salary', get: (d) => d.monthly_salary !== '' && inr(d.monthly_salary) }, { label: 'Role', get: (d) => (d.role === 'hr' ? 'HR' : 'Employee') }]}
         importRows={async (list) => { let n = 0; try { for (const e of list) { await api.saveEmployee(e); n++; } } finally { emps.reload(); } return n; }} />
-      {edit && <EmployeeForm open={!!edit} initial={edit} existing={emps.data || []} onClose={() => setEdit(null)} onSaved={emps.reload} />}
+      {edit && <EmployeeForm open={!!edit} initial={edit} existing={emps.data || []} onClose={() => setEdit(null)} onSaved={emps.reload} onWelcome={setWelcome} />}
+      {welcome && <OnboardingEmail employee={welcome} onClose={() => setWelcome(null)} />}
     </div>
   );
 }

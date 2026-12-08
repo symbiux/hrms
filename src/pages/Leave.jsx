@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Plus, Plane, X, Download } from 'lucide-react';
+import { companyHead } from '../lib/pdfCommon.js';
 import { saveBytes } from '../components/download.js';
 import { useBrand } from '../components/Brand.jsx';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -45,7 +46,7 @@ export default function Leave() {
 
   const downloadTracker = async () => {
     const { leavePdf } = await import('../lib/reportPdf.js');
-    saveBytes(await leavePdf({ employee: me, summary: bal.data, ledger, leaves: leaves.data, brand, company: settings.company_name, settings }), `Leave-tracker-${me.emp_code}.pdf`);
+    saveBytes(await leavePdf({ employee: me, summary: bal.data, ledger, leaves: leaves.data, brand, company: settings.company_name, head: companyHead(settings, 'letter'), settings }), `Leave-tracker-${me.emp_code}.pdf`);
     toast.success('Leave tracker downloaded', { detail: 'Balance, monthly ledger and requests (PDF)' });
   };
 

@@ -63,21 +63,54 @@ export async function drawLogo(doc, page, x, y, size, logo) {
   page.drawSvgPath('M444.8 195.2 A86 86 0 1 0 444.8 316.8', { x: gx, y: gy, scale: g, borderColor: hex('#8FB0F7'), borderWidth: 40, borderLineCap: LineCapStyle.Round });
 }
 
+/** Company details to print, filtered by Settings → Letterhead ('letter' or 'payslip'). */
+export function companyHead(settings = {}, kind = 'letter') {
+  const fields = (kind === 'payslip' ? settings.payslip_fields : settings.letterhead_fields) || ['name', 'cin', 'gstin'];
+  const all = {
+    name: settings.legal_name || settings.company_name || 'Perpetual Capital', tagline: settings.tagline, cin: settings.cin, gstin: settings.gstin,
+    phone: settings.phone, email: settings.company_email, website: settings.website, address: settings.company_address,
+  };
+  return Object.fromEntries(Object.entries(all).filter(([k, v]) => v && (k === 'name' || fields.includes(k))).map(([k, v]) => [k, k === 'name' && !fields.includes('name') ? '' : v]));
+}
+
 /**
- * Navy band across the top: logo + company name on the left, a label and title on the right.
- * Returns the y coordinate just below the band.
+ * Letterhead in the company's style: logo on the left, legal name (first word in indigo), tagline,
+ * a rule, CIN / GSTIN and contact details; a label and title on the right. Returns y below it.
+ * `company` may be a name string or a companyHead() object.
  */
-export async function letterhead(doc, page, f, { company, logo, label, title, height: bandH = 96 }) {
+export async function letterhead(doc, page, f, { company, head, logo, label, title }) {
+  const h = head || (typeof company === 'object' && company) || { name: company || 'Perpetual Capital' };
   const { width, height } = page.getSize();
   const p = pen(page, f);
-  page.drawRectangle({ x: 0, y: height - bandH, width, height: bandH, color: C.NAVY });
-  page.drawRectangle({ x: 0, y: height - bandH - 4, width, height: 4, color: C.COBALT });
-  const size = 42, ly = height - bandH / 2 - size / 2;
-  await drawLogo(doc, page, M, ly, size, logo);
-  p.text(company || 'Perpetual Capital', M + size + 12, height - bandH / 2 - 6, { font: f.bold, size: 18, color: C.WHITE });
-  if (label) p.right(label.toUpperCase(), width - M, height - bandH / 2 + (title ? 8 : -4), { font: f.bold, size: title ? 9 : 11, color: C.LIGHT });
-  if (title) p.right(title, width - M, height - bandH / 2 - 12, { font: f.bold, size: 16, color: C.WHITE });
-  return height - bandH - 4;
+  const INDIGO = hex('#3B3394');
+  const top = height - 34;
+  const size = 56;
+  await drawLogo(doc, page, M, top - size, size, logo);
+  const x = M + size + 14;
+  const rightW = title || label ? 150 : 0;
+  const maxW = width - M - x - rightW;
+  let y = top - 16;
+  if (h.name) {
+    const words = clean(h.name).split(/\s+/);
+    let sz = 17;
+    while (sz > 11 && f.bold.widthOfTextAtSize(words.join(' '), sz) > maxW) sz -= 0.5;
+    p.text(words[0], x, y, { font: f.bold, size: sz, color: INDIGO });
+    if (words.length > 1) p.text(' ' + words.slice(1).join(' '), x + f.bold.widthOfTextAtSize(words[0], sz), y, { font: f.bold, size: sz, color: C.INK });
+    y -= 15;
+  }
+  if (h.tagline) { p.text(h.tagline, x, y, { font: f.bold, size: 9.5, color: hex('#4A4F5C') }); y -= 7; }
+  page.drawLine({ start: { x, y }, end: { x: Math.min(x + 300, width - M - rightW), y }, thickness: 1.2, color: INDIGO });
+  y -= 12;
+  const reg = [h.cin && `CIN: ${h.cin}`, h.gstin && `GSTIN: ${h.gstin}`].filter(Boolean).join('     ');
+  if (reg) { p.text(reg, x, y, { size: 8.5, color: C.MUTED }); y -= 12; }
+  const contact = [h.phone, h.email, h.website].filter(Boolean).join('   |   ');
+  if (contact) { for (const line of p.wrap(contact, width - M - x, { size: 8.5 })) { p.text(line, x, y, { size: 8.5, color: C.INK }); y -= 11; } }
+  if (h.address) { for (const line of p.wrap(h.address, width - M - x, { size: 8.5 })) { p.text(line, x, y, { size: 8.5, color: C.INK }); y -= 11; } }
+  if (label) p.right(label.toUpperCase(), width - M, top - 10, { font: f.bold, size: 9, color: INDIGO });
+  if (title) p.right(title, width - M, top - 28, { font: f.bold, size: 15, color: C.INK });
+  const bottom = Math.min(y, top - size) - 10;
+  page.drawRectangle({ x: 0, y: bottom, width, height: 2.5, color: INDIGO });
+  return bottom - 6;
 }
 
 export function footer(page, f, left, right = '') {

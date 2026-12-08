@@ -38,10 +38,10 @@ export async function payslipPdf(slip, brand = {}) {
   const right = (s, x, y, o = {}) => { const f = o.font || reg, sz = o.size || 10; text(s, x - f.widthOfTextAtSize(clean(s), sz), y, o); };
 
   // Header: company logo and name (no address)
-  await letterhead(doc, page, { reg, bold }, { company: slip.company.name, logo: brand.logo, label: 'Salary slip', title: monthLabel(slip.month), height: 104 });
+  const headBottom = await letterhead(doc, page, { reg, bold }, { company: slip.company.name, head: brand.head, logo: brand.logo, label: 'Salary slip', title: monthLabel(slip.month) });
 
   // Employee details grid
-  let y = height - 108 - 40;
+  let y = headBottom - 30;
   text(slip.employee.full_name, M, y, { font: bold, size: 15 });
   y -= 16;
   text([slip.employee.designation, slip.employee.department].filter(Boolean).join(' · '), M, y, { size: 10, color: MUTED });
@@ -52,7 +52,7 @@ export async function payslipPdf(slip, brand = {}) {
     ['Department', slip.employee.department || '—'],
     ['Date of joining', fmtDate(slip.employee.joining_date)],
     ['PAN', slip.employee.pan || '—'],
-    ['Aadhaar', slip.employee.aadhaar_last4 ? 'XXXX XXXX ' + slip.employee.aadhaar_last4 : '—'],
+    ['Pay period', `1 - ${slip.days_in_month} ${monthLabel(slip.month)}`],
     ['Days in month', String(slip.days_in_month)],
     ['Days paid', String(slip.paid_days)],
   ];

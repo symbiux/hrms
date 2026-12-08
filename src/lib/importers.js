@@ -87,3 +87,71 @@ export function parseEmployees(rows, existing = []) {
     return { line: i + 2, data: d, errors: err };
   }).filter((r) => r.data.emp_code || r.data.full_name || r.data.email);
 }
+
+// ------------------------------------------------------------------ attendance (from other software)
+const STATUS_WORDS = [
+  [/^(p|present|full ?day|wfh|work from home|on duty|od)$/i, 'present'],
+  [/^(hd|half ?day|half)$/i, 'half_day'],
+  [/^(a|ab|absent|lwp|loss of pay)$/i, 'absent'],
+  [/^(pl|cl|el|sl|paid leave|leave|casual leave|sick leave|earned leave)$/i, 'paid_leave'],
+  [/^(half ?day paid leave|half pl|1\/2 ?pl|hpl)$/i, 'half_paid_leave'],
+  [/^(ul|unpaid leave|unpaid)$/i, 'unpaid_leave'],
+  [/^(half ?day unpaid leave|half ul|1\/2 ?ul)$/i, 'half_unpaid_leave'],
+  [/^(h|holiday|ph|public holiday)$/i, 'holiday'],
+  [/^(wo|week ?off|weekly off|off)$/i, 'week_off'],
+];
+export function toTime(v) {
+  if (v == null || v === '') return '';
+  if (v instanceof Date && !Number.isNaN(v)) return `${pad(v.getHours())}:${pad(v.getMinutes())}`;
+  if (typeof v === 'number') { const m = Math.round((v % 1) * 1440); return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; }
+  const m = /^(\d{1,2})[:.](\d{2})(?::\d{2})?\s*(am|pm)?$/i.exec(String(v).trim());
+  if (!m) return '';
+  let h = +m[1]; const ap = m[3]?.toLowerCase();
+  if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0;
+  return h < 24 && +m[2] < 60 ? `${pad(h)}:${m[2]}` : '';
+}
+export function attendanceTemplate() {
+  return sheetWithNotes(
+    [{ 'Employee ID': 'PC002', Date: '2026-11-02', Status: 'Present', 'Punch in': '10:02', 'Punch out': '19:05', Remarks: '' },
+      { 'Employee ID': 'PC002', Date: '2026-11-03', Status: 'Paid leave', 'Punch in': '', 'Punch out': '', Remarks: 'Family function' },
+      { 'Employee ID': 'PC002', Date: '2026-11-04', Status: 'Half day', 'Punch in': '10:00', 'Punch out': '14:10', Remarks: '' }],
+    ['Attendance import template', '', 'One row per employee per day. Keep the column headings as they are.',
+      'Employee ID: as in HR desk → Employees (e.g. PC002).', 'Date: YYYY-MM-DD or DD-MM-YYYY.',
+      'Status: Present, Half day, Absent, Paid leave, Half day paid leave, Unpaid leave, Half day unpaid leave, Holiday or Week off.',
+      'Punch in / Punch out: 24-hour (19:05) or 7:05 pm. Leave blank if not known — the Status is used.',
+      'Leave rows become approved leave, so the leave tracker and balances update automatically.',
+      'Importing the same employee and date again replaces that day.'],
+    [12, 13, 22, 10, 10, 34]);
+}
+/** rows → { line, data: { attendance?, leave? , label }, errors } */
+export function parseAttendance(rows, employees) {
+  const byCode = new Map(employees.map((e) => [e.emp_code.toLowerCase(), e]));
+  return rows.map((r, i) => {
+    const code = String(r['Employee ID'] ?? '').trim();
+    const emp = byCode.get(code.toLowerCase());
+    const date = toISODate(r.Date);
+    const raw = String(r.Status ?? '').trim();
+    const status = STATUS_WORDS.find(([re]) => re.test(raw))?.[1] || '';
+    const tin = toTime(r['Punch in']), tout = toTime(r['Punch out']);
+    const remarks = String(r.Remarks ?? '').trim();
+    const errors = [];
+    if (!emp) errors.push(code ? `No employee with ID ${code}.` : 'Employee ID is missing.');
+    if (!valid(date)) errors.push('Date is missing or not a real date.');
+    if (!status && !tin) errors.push(raw ? `Status “${raw}” isn’t recognised.` : 'Give a Status or punch times.');
+    if (tin && tout && tout <= tin) errors.push('Punch out is before punch in.');
+    const data = { emp_code: code, name: emp?.full_name, date, status: status || 'present', tin, tout, remarks };
+    if (!errors.length) {
+      const st = data.status;
+      const ts = (t) => new Date(`${date}T${t}:00+05:30`).toISOString();
+      if (/leave$/.test(st)) {
+        data.leave = { employee_id: emp.id, from_date: date, to_date: date, half_day: st.startsWith('half'), paid: st.includes('paid_leave') && !st.includes('unpaid'), days: st.startsWith('half') ? 0.5 : 1, reason: remarks || 'Imported', status: 'approved' };
+        if (st.startsWith('half') && tin) data.attendance = { employee_id: emp.id, work_date: date, in_time: ts(tin), out_time: tout ? ts(tout) : null };
+      } else if (tin) {
+        data.attendance = { employee_id: emp.id, work_date: date, in_time: ts(tin), out_time: tout ? ts(tout) : null, override_status: st === 'present' || st === 'half_day' ? (status ? st : null) : st, override_reason: status ? `Imported${remarks ? ': ' + remarks : ''}` : null };
+      } else {
+        data.attendance = { employee_id: emp.id, work_date: date, in_time: null, out_time: null, override_status: st, override_reason: `Imported${remarks ? ': ' + remarks : ''}` };
+      }
+    }
+    return { line: i + 2, data, errors };
+  }).filter((r) => r.data.emp_code || r.data.date);
+}

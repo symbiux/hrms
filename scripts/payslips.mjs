@@ -20,6 +20,9 @@ import { buildPayslip } from '../src/lib/payroll.js';
 import { payslipPdf, payslipFileName, PRODUCT_NAME } from '../src/lib/payslipPdf.js';
 import { todayIST, monthOf, prevMonth, monthStart, monthEnd, monthLabel } from '../src/lib/dates.js';
 import { DEFAULT_SETTINGS } from '../src/lib/attendance.js';
+import { companyHead } from '../src/lib/pdfCommon.js';
+import { leavePdf } from '../src/lib/reportPdf.js';
+import { leaveSummary, leaveLedger } from '../src/lib/leave.js';
 import { inr, amountInWords } from '../src/lib/money.js';
 
 const env = process.env;
@@ -53,17 +56,18 @@ async function loadFromSupabase() {
     }
   };
   const one = async (q) => { const { data, error } = await q; if (error) throw new Error(error.message); return data; };
+  const workedDays = await all(() => sb.from('attendance').select('employee_id, work_date, in_time').not('in_time', 'is', null));
   const [settings, employees, attendance, leaves, holidays, adjustments, payslips] = await Promise.all([
     one(sb.from('settings').select('*').eq('id', 1).single()),
     all(() => sb.from('employees').select('*').order('emp_code')),
     all(() => sb.from('attendance').select('*').gte('work_date', monthStart(MONTH)).lte('work_date', monthEnd(MONTH))),
-    all(() => sb.from('leave_requests').select('*').eq('status', 'approved').lte('from_date', monthEnd(MONTH)).gte('to_date', monthStart(MONTH))),
+    all(() => sb.from('leave_requests').select('*')),
     all(() => sb.from('holidays').select('*')),
     all(() => sb.from('salary_adjustments').select('*').eq('month', monthStart(MONTH))),
     all(() => sb.from('payslips').select('id, employee_id, emailed_at').eq('month', monthStart(MONTH))),
   ]);
   return {
-    settings, employees, attendance, leaves, holidays, adjustments, payslips,
+    settings, employees, attendance, leaves, holidays, adjustments, payslips, workedDays,
     async save(slip, emp) {
       const { data, error } = await sb.from('payslips').upsert({ employee_id: emp.id, month: monthStart(MONTH), data: slip, net_pay: slip.net_pay, updated_at: new Date().toISOString() }, { onConflict: 'employee_id,month' }).select('id').single();
       if (error) throw new Error(`Saving payslip failed: ${error.message}`);
@@ -80,7 +84,7 @@ async function loadFromSupabase() {
 async function loadDemo() {
   const { makeDemoData } = await import('../src/data/demoData.js');
   const d = makeDemoData();
-  return { ...d, payslips: [], save: async () => 0, markEmailed: async () => {} };
+  return { ...d, payslips: [], workedDays: d.attendance, save: async () => 0, markEmailed: async () => {} };
 }
 
 // ------------------------------------------------------------------ email
@@ -109,7 +113,7 @@ function emailBody(slip, settings, app) {
   const company = settings.company_name || 'Perpetual Capital';
   const text = `Dear ${first},
 
-Please find attached your salary slip for ${month}.
+Please find attached your salary slip for ${month} and your leave report.
 
 Net pay: ${inr(slip.net_pay, { symbol: 'Rs. ' })} (${amountInWords(slip.net_pay)})
 Days paid: ${slip.paid_days} of ${slip.days_in_month}
@@ -127,7 +131,7 @@ Sent by ${app}`;
 <tr><td style="background:#15233F;padding:20px 28px;color:#fff;font-size:17px"><b>${esc(appMain)}</b> <span style="color:#AFC3F5">${esc(appLast)}</span></td></tr>
 <tr><td style="padding:28px">
 <p style="margin:0 0 14px;font-size:15px">Dear ${esc(first)},</p>
-<p style="margin:0 0 20px;font-size:15px;line-height:1.5">Please find attached your salary slip for <b>${esc(month)}</b>.</p>
+<p style="margin:0 0 20px;font-size:15px;line-height:1.5">Please find attached your salary slip for <b>${esc(month)}</b> and your leave report.</p>
 <table width="100%" cellpadding="0" cellspacing="0" style="background:#E8F5EF;border:1px solid #1F9D6B;border-radius:12px"><tr><td style="padding:16px 18px">
 <div style="font-size:13px;color:#14724D">Net pay</div>
 <div style="font-size:26px;font-weight:700;color:#14724D;margin-top:2px">${esc(inr(slip.net_pay))}</div>
@@ -151,7 +155,12 @@ log(`Mode: ${DRY ? 'DRY RUN (PDFs only, nothing saved or emailed)' : 'LIVE'} · 
 const db = live ? await loadFromSupabase() : await loadDemo();
 const settings = { ...DEFAULT_SETTINGS, ...db.settings };
 const APP = (settings.app_name || PRODUCT_NAME).trim();
-const BRAND = { name: APP, logo: settings.logo_data || '' };
+const BRAND = { name: APP, logo: settings.logo_data || '', head: companyHead(settings, 'payslip') };
+const LETTER_HEAD = companyHead(settings, 'letter');
+const leaveReport = async (emp) => leavePdf({
+  employee: emp, brand: BRAND, company: settings.company_name, head: LETTER_HEAD, settings, leaves: db.leaves.filter((l) => l.employee_id === emp.id),
+  summary: leaveSummary({ employee: emp, leaves: db.leaves, settings, holidays: db.holidays, attendance: db.workedDays }),
+  ledger: leaveLedger({ employee: emp, leaves: db.leaves, settings, holidays: db.holidays, attendance: db.workedDays }) });
 const today = todayIST();
 let people = db.employees.filter((e) => e.active && e.joining_date <= monthEnd(MONTH));
 if (ONLY) {
@@ -181,6 +190,7 @@ for (const emp of people) {
     const file = payslipFileName(slip);
     if (DRY) {
       await writeFile(path.join(OUT, file), pdf);
+      await writeFile(path.join(OUT, `Leave-report-${emp.emp_code}-${MONTH}.pdf`), await leaveReport(emp));
       log(`✓ ${emp.emp_code} ${emp.full_name.padEnd(22)} ${String(slip.paid_days).padStart(4)}/${slip.days_in_month} days  net ${inr(slip.net_pay, { symbol: 'Rs. ' }).padStart(14)}  → ${path.join(OUT, file)}`);
       results.push({ emp, slip, status: 'written' });
       continue;
@@ -196,7 +206,8 @@ for (const emp of people) {
         replyTo: settings.hr_email || undefined,
         subject: `${APP} — Salary slip for ${monthLabel(MONTH)}`,
         text, html,
-        attachments: [{ filename: file, content: Buffer.from(pdf), contentType: 'application/pdf' }],
+        attachments: [{ filename: file, content: Buffer.from(pdf), contentType: 'application/pdf' },
+          { filename: `Leave-report-${emp.emp_code}-${MONTH}.pdf`, content: Buffer.from(await leaveReport(emp)), contentType: 'application/pdf' }],
       });
       sentCount++;
       await db.markEmailed(id, null);

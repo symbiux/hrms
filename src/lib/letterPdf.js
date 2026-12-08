@@ -6,16 +6,15 @@ import { fmtDate } from './dates.js';
  * letter: { title, refNo, date, subject, body, to: { full_name, designation, emp_code, department }, signatory: { name, designation } }
  * company: { name, address }; brand: { name, logo }
  */
-export async function letterPdf({ letter, company, brand }) {
+export async function letterPdf({ letter, company, brand, head }) {
   const { doc, reg, bold } = await newDoc({ title: `${letter.title} - ${letter.to.full_name}`, author: company.name, creator: brand?.name || 'Perpetual Capital HRMS' });
   const f = { reg, bold };
   let page, p, y;
   const W = A4[0] - 2 * M;
   const addPage = async () => {
     page = doc.addPage(A4); p = pen(page, f);
-    await letterhead(doc, page, f, { company: company.name, logo: brand?.logo, label: letter.title, title: '', height: 84 });
-    footer(page, f, company.address || company.name, `Ref ${letter.refNo}`);
-    y = A4[1] - 124;
+    y = (await letterhead(doc, page, f, { company: company.name, head, logo: brand?.logo, label: letter.title, title: '' })) - 22;
+    footer(page, f, head?.address ? company.name : (company.address || company.name), `Ref ${letter.refNo}`);
   };
   const need = async (h) => { if (y - h < 80) await addPage(); };
   await addPage();
@@ -52,7 +51,7 @@ export async function letterPdf({ letter, company, brand }) {
   await need(110);
   y -= 10;
   p.text('Yours sincerely,', M, y, { size: 10.5 }); y -= 15;
-  p.text(`For ${company.name}`, M, y, { font: bold, size: 10.5 }); y -= 50;
+  p.text(`For ${head?.name || company.name}`, M, y, { font: bold, size: 10.5 }); y -= 50;
   page.drawLine({ start: { x: M, y: y + 12 }, end: { x: M + 170, y: y + 12 }, thickness: 0.6, color: C.LINE });
   p.text(letter.signatory?.name || '', M, y, { font: bold, size: 10.5 }); y -= 14;
   p.text(letter.signatory?.designation || 'HR', M, y, { size: 10, color: C.MUTED });

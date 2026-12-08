@@ -15,7 +15,8 @@ export const DEMO_HR_ID = 'emp-hema';
 
 export function makeDemoData(today = todayIST()) {
   const goLive = addMonths(monthOf(today), -8) + '-01';
-  const settings = { ...DEFAULT_SETTINGS, company_name: 'Perpetual Capital', company_address: 'Level 9, One BKC, Bandra Kurla Complex, Mumbai 400051', hr_email: 'careers@perpetualcapital.in', go_live_date: goLive };
+  const settings = { ...DEFAULT_SETTINGS, company_name: 'Perpetual Capital', company_address: '603, Apex Business Court, Bibwewadi, Pune-411037', hr_email: 'careers@perpetualcapital.in', go_live_date: goLive,
+    legal_name: 'PERPETUAL CAPITAL ADVISORS PVT LTD', tagline: 'Where Insight Meets Investment Success', cin: 'U67190PN2022PTC213551', phone: '+91 90219 87900', company_email: 'support@perpetualinv.com', website: 'perpetualinv.com' };
   const offices = [
     { id: 1, name: 'BKC Head Office', lat: 19.0654, lng: 72.8679, radius_m: 150, active: true },
     { id: 2, name: 'Pune Branch', lat: 18.5362, lng: 73.8939, radius_m: 200, active: true },
@@ -91,8 +92,8 @@ export function makeDemoData(today = todayIST()) {
       if (!isToday && x < 0.035) continue;                                             // absent
       const officeId = e.address.includes('Pune') ? 2 : 1;
       const o = offices[officeId - 1];
-      const inMin = 9 * 60 + 18 + Math.floor(r() * 44);
-      let outMin = inMin + 8.6 * 60 + Math.floor(r() * 95);
+      const inMin = 9 * 60 + 40 + Math.floor(r() * 36);
+      let outMin = Math.max(inMin + 8.6 * 60, 18 * 60 + 46) + Math.floor(r() * 40);
       if (leave?.half_day || x > 0.975) outMin = inMin + 3.5 * 60 + Math.floor(r() * 50);
       const missed = !isToday && x > 0.955 && x <= 0.975;
       const jitter = () => (r() - 0.5) * 0.0012;
@@ -100,7 +101,7 @@ export function makeDemoData(today = todayIST()) {
         id: attId++, employee_id: e.id, work_date: d,
         in_time: new Date(ist(d, inMin)).toISOString(), in_lat: o.lat + jitter(), in_lng: o.lng + jitter(), in_accuracy_m: 12 + Math.round(r() * 30), in_distance_m: 8 + Math.round(r() * 70), in_office_id: o.id,
         out_time: null, out_lat: null, out_lng: null, out_distance_m: null, out_office_id: null,
-        override_status: null, override_reason: null, late_minutes: Math.max(0, inMin - 600), late_reason: null, late_status: null,
+        override_status: null, override_reason: null, late_minutes: inMin - 600 > 15 ? inMin - 600 : 0, late_reason: null, late_status: null,
       };
       if (!isToday && !missed) Object.assign(row, { out_time: new Date(ist(d, outMin)).toISOString(), out_lat: o.lat + jitter(), out_lng: o.lng + jitter(), out_accuracy_m: 15, out_distance_m: 10 + Math.round(r() * 60), out_office_id: o.id });
       attendance.push(row);
@@ -121,5 +122,6 @@ export function makeDemoData(today = todayIST()) {
     { employee_id: 'emp-vikram', month: lm + '-01', bonus: 25000, incentive: 0, other_deduction: 0, note: 'Performance bonus' },
     { employee_id: 'emp-farhan', month: lm + '-01', bonus: 0, incentive: 0, other_deduction: 2000, note: 'Salary advance recovery' },
   ];
-  return { settings, offices, holidays, employees, attendance, leaves, adjustments, payslips: [] };
+  const workModes = [{ id: 1, name: 'Client visit', needs_approval: true, active: true }, { id: 2, name: 'Work from home', needs_approval: true, active: true }];
+  return { settings, offices, holidays, employees, attendance, leaves, adjustments, workModes, payslips: [] };
 }

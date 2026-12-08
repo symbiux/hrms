@@ -34,7 +34,7 @@ async function run(width, height, label, dark = false) {
     if (over > 1) problems.push(`[${label}] ${name}: page scrolls sideways by ${over}px`);
     await page.screenshot({ path: `${OUT}/${label}-${name}.png`, fullPage: true });
   };
-  const go = async (hash, name) => { await page.goto(BASE + '#' + hash); await page.waitForLoadState('networkidle'); await shot(name); };
+  const go = async (hash, name) => { await page.goto(BASE + '#' + hash); await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {}); await shot(name); };
   const download = async (btn, name) => {
     const [d] = await Promise.all([page.waitForEvent('download', { timeout: 8000 }), btn.click()]);
     const f = await d.suggestedFilename();
@@ -65,14 +65,14 @@ async function run(width, height, label, dark = false) {
 
   // Punch in
   await page.getByRole('button', { name: /Punch in/ }).click();
-  const late = await page.getByRole('heading', { name: 'You’re late today' }).waitFor({ timeout: 15000 }).then(() => true, () => false);
-  if (late) {
-    await page.getByRole('button', { name: 'Punch in with reason' }).click();
+  await page.getByRole('heading', { name: 'Where are you working today?' }).waitFor();
+  await shot('04a-punch-sheet');
+  if (await page.locator('#late-reason').count()) {
+    await page.locator('form#punch-form').evaluate((f) => f.requestSubmit());
     await page.waitForSelector('text=Write a short reason');
     await page.fill('#late-reason', 'Train delayed at Dadar');
-    await shot('04a-late-reason');
-    await page.getByRole('button', { name: 'Punch in with reason' }).click();
   }
+  await page.locator('form#punch-form').evaluate((f) => f.requestSubmit());
   await page.waitForSelector('text=/Punched in at/');
   await shot('04-home-punched-in');
 
@@ -125,6 +125,10 @@ async function run(width, height, label, dark = false) {
   await page.fill('#aadhaar', '123412341234'); await page.fill('#pan', 'ABCDE1234F');
   await page.locator('button[form=emp-form]').click();
   await page.waitForSelector('text=Employee added');
+  await page.getByRole('heading', { name: 'Send on-boarding email' }).waitFor();
+  await shot('15a-hr-onboarding-email');
+  await page.getByRole('button', { name: 'Send email' }).click();
+  await page.waitForSelector('text=On-boarding email queued');
   await download(page.getByRole('button', { name: 'Excel' }), 'employees excel');
   await page.getByRole('button', { name: 'Import' }).click();
   await page.setInputFiles('input[type=file][accept=".xlsx,.xls,.csv"]', `${OUT}/employees.xlsx`);
@@ -149,8 +153,8 @@ async function run(width, height, label, dark = false) {
   await go('/hr/leave', '18-hr-leave');
   await page.getByRole('button', { name: 'Approve' }).first().click();
   await page.waitForSelector('text=Leave approved');
-  await page.getByRole('tab', { name: /Late arrivals/ }).click();
-  await page.waitForSelector('text=late this month');
+  await page.getByRole('tab', { name: /Late & work mode/ }).click();
+  await page.waitForSelector('text=/late this month|Client visit/');
   await shot('18b-hr-late');
   await page.getByRole('button', { name: 'Present' }).first().click();
   await page.waitForSelector('text=Marked present');
@@ -185,7 +189,7 @@ async function run(width, height, label, dark = false) {
   await go('/hr/settings', '22-hr-settings');
   await page.getByRole('button', { name: 'Save settings' }).click();
   await page.waitForSelector('text=Settings saved');
-  await page.getByRole('button', { name: /^Add$/ }).first().click();
+  await page.locator('section', { has: page.getByRole('heading', { name: 'Office locations' }) }).getByRole('button', { name: 'Add' }).click();
   await page.waitForSelector('role=dialog');
   await page.getByRole('button', { name: 'Use my current location' }).click();
   await page.waitForSelector('text=Location filled in');

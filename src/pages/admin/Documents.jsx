@@ -5,6 +5,7 @@ import { useAsync } from '../../components/hooks.js';
 import { useToast } from '../../components/Toast.jsx';
 import { useBrand } from '../../components/Brand.jsx';
 import { PageHeader, Segmented, Select, TextInput, Field, ErrorNote, SkeletonRows, EmptyState, Avatar } from '../../components/ui.jsx';
+import { companyHead } from '../../lib/pdfCommon.js';
 import Modal from '../../components/Modal.jsx';
 import { api, friendlyError } from '../../data/api.js';
 import { LETTER_TYPES, letterType, letterSubject, refNo } from '../../lib/letters.js';
@@ -51,7 +52,7 @@ export default function Documents() {
     signatory: sign,
   }), [emp, type, date, fields, body, sign]);
 
-  const render = async (l) => (await import('../../lib/letterPdf.js')).letterPdf({ letter: l, company, brand });
+  const render = async (l) => (await import('../../lib/letterPdf.js')).letterPdf({ letter: l, company, brand, head: companyHead(settings, 'letter') });
   const doPreview = async () => {
     try {
       const bytes = await render(letter);
