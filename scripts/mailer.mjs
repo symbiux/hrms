@@ -11,7 +11,7 @@ import nodemailer from 'nodemailer';
 
 const env = process.env;
 const run = promisify(execFile);
-if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) { console.error('✖ SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required.'); process.exit(1); }
+if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) { console.log('Mailer not set up yet: add the SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY secrets. Skipping.'); process.exit(0); }
 const sb = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
 
 const { data: jobs, error } = await sb.from('outbox').select('*').eq('status', 'queued').order('created_at').limit(25);
