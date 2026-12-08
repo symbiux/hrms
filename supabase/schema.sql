@@ -189,203 +189,9 @@ returns double precision language sql immutable set search_path = '' as $$
            cos(radians(lat1)) * cos(radians(lat2)) * power(sin(radians(lng2 - lng1) / 2), 2)))
 $$;
 
--- Working days between two dates (inclusive): skips weekly offs and holidays.
-create or replace function public.working_days(p_from date, p_to date) returns int
-language sql stable security definer set search_path = public as $$
-  select count(*)::int
-  from generate_series(p_from, p_to, interval '1 day') g(d)
-  where not (extract(dow from g.d)::int = any (coalesce((select week_offs from public.settings where id = 1), '{0}')))
-    and not exists (select 1 from public.holidays h where h.date = g.d::date)
-$$;
-
--- Paid-leave balance. Mirrors leaveSummary() in src/lib/leave.js.
-create or replace function public.leave_balance(p_employee uuid default null) returns json
-language plpgsql stable security definer set search_path = public as $$
-declare
-  v_emp   public.employees;
-  v_set   public.settings;
-  v_start date;
-  v_today date := public.today_ist();
-  v_months int := 0;
-  v_earned numeric; v_taken numeric; v_pending numeric; v_unpaid numeric;
-begin
-  select * into v_emp from public.employees where id = coalesce(p_employee, public.current_employee_id());
-  if v_emp.id is null then
-    raise exception 'No employee record is linked to this login.';
-  end if;
-  if v_emp.user_id is distinct from auth.uid() and not public.is_hr() and auth.uid() is not null then
-    raise exception 'You can only see your own leave balance.';
-  end if;
-  select * into v_set from public.settings where id = 1;
-
-  -- Accrual starts from the later of joining date and go-live date.
-  if v_emp.joining_date >= v_set.go_live_date then
-    v_start := date_trunc('month', v_emp.joining_date)::date
-               + case when extract(day from v_emp.joining_date) > 15 then interval '1 month' else interval '0' end;
-  else
-    v_start := date_trunc('month', v_set.go_live_date)::date;
-  end if;
-  if v_start <= date_trunc('month', v_today)::date then
-    v_months := (extract(year from v_today)::int * 12 + extract(month from v_today)::int)
-              - (extract(year from v_start)::int * 12 + extract(month from v_start)::int) + 1;
-  end if;
-
-  v_earned := v_emp.opening_leave + v_months * v_set.leave_per_month;
-  select coalesce(sum(days) filter (where paid and status = 'approved'), 0),
-         coalesce(sum(days) filter (where paid and status = 'pending'), 0),
-         coalesce(sum(days) filter (where not paid and status = 'approved'), 0)
-    into v_taken, v_pending, v_unpaid
-    from public.leave_requests where employee_id = v_emp.id;
-
-  return json_build_object(
-    'employee_id', v_emp.id,
-    'earned', round(v_earned, 2),
-    'taken', round(v_taken, 2),
-    'pending', round(v_pending, 2),
-    'available', round(v_earned - v_taken - v_pending, 2),
-    'unpaid_taken', round(v_unpaid, 2),
-    'accrual_start', v_start,
-    'months_accrued', v_months);
-end $$;
-
--- ---------------------------------------------------------------------
---  Attendance: punch in / punch out with a server-side location check
--- ---------------------------------------------------------------------
-
-drop function if exists public.punch(double precision, double precision, double precision);
--- Late rules: arriving after office_start is a late mark. Up to late_marks_allowed late marks a month,
--- each within late_buffer_minutes, are accepted. Otherwise the employee must give a reason and HR
--- approves (present) or rejects (absent) the day with decide_late().
-create or replace function public.punch(p_lat double precision, p_lng double precision, p_accuracy double precision default 0,
-                                        p_late_reason text default null)
-returns json language plpgsql volatile security definer set search_path = public as $$
-declare
-  v_set    public.settings;
-  v_late   int := 0;
-  v_prior  int := 0;
-  v_needs  boolean := false;
-  v_emp    uuid := public.current_employee_id();
-  v_today  date := public.today_ist();
-  v_office record;
-  v_tol    double precision := least(greatest(coalesce(p_accuracy, 0), 0), 100);
-  v_row    public.attendance;
-  v_dist   int;
-  v_action text;
-begin
-  if v_emp is null then
-    raise exception 'Your login is not linked to an active employee record. Ask HR to check your email in the employee list.';
-  end if;
-  if p_lat is null or p_lng is null or p_lat not between -90 and 90 or p_lng not between -180 and 180 then
-    raise exception 'Your location could not be read. Turn on location (GPS) and try again.';
-  end if;
-
-  select o.id, o.name, o.radius_m, public.haversine_m(p_lat, p_lng, o.lat, o.lng) as dist
-    into v_office
-    from public.office_locations o where o.active
-    order by 4 limit 1;
-  if v_office.id is null then
-    raise exception 'No office location has been set up yet. Ask HR to add one in Settings.';
-  end if;
-  v_dist := round(v_office.dist);
-  if v_office.dist > v_office.radius_m + v_tol then
-    raise exception 'You are % from %. Move within % m of the office and try again.',
-      case when v_dist >= 1000 then round(v_dist / 1000.0, 1) || ' km' else v_dist || ' m' end,
-      v_office.name, v_office.radius_m;
-  end if;
-
-  select * into v_row from public.attendance where employee_id = v_emp and work_date = v_today for update;
-  if v_row.id is null or v_row.in_time is null then
-    select * into v_set from public.settings where id = 1;
-    v_late := greatest(0, floor(extract(epoch from ((now() at time zone 'Asia/Kolkata')::time - v_set.office_start)) / 60))::int;
-    if v_late > 0 then
-      select count(*) into v_prior from public.attendance
-       where employee_id = v_emp and late_minutes > 0 and work_date < v_today
-         and work_date >= date_trunc('month', v_today)::date;
-      v_needs := v_late > v_set.late_buffer_minutes or v_prior >= v_set.late_marks_allowed;
-      if v_needs and length(btrim(coalesce(p_late_reason, ''))) < 3 then
-        raise exception 'LATE_REASON_REQUIRED: You are % min late today. Add a reason — HR will review it.', v_late;
-      end if;
-    end if;
-  end if;
-  if v_row.id is null then
-    insert into public.attendance (employee_id, work_date, in_time, in_lat, in_lng, in_accuracy_m, in_distance_m, in_office_id,
-                                   late_minutes, late_reason, late_status)
-    values (v_emp, v_today, now(), p_lat, p_lng, p_accuracy, v_dist, v_office.id,
-            v_late, case when v_late > 0 then nullif(btrim(p_late_reason), '') end, case when v_needs then 'pending' end)
-    returning * into v_row;
-    v_action := 'in';
-  elsif v_row.in_time is null then
-    update public.attendance set in_time = now(), in_lat = p_lat, in_lng = p_lng, in_accuracy_m = p_accuracy,
-           in_distance_m = v_dist, in_office_id = v_office.id, late_minutes = v_late,
-           late_reason = case when v_late > 0 then nullif(btrim(p_late_reason), '') end,
-           late_status = case when v_needs then 'pending' end
-     where id = v_row.id returning * into v_row;
-    v_action := 'in';
-  elsif v_row.out_time is null then
-    update public.attendance set out_time = now(), out_lat = p_lat, out_lng = p_lng, out_accuracy_m = p_accuracy,
-           out_distance_m = v_dist, out_office_id = v_office.id
-     where id = v_row.id returning * into v_row;
-    v_action := 'out';
-  else
-    raise exception 'You have already punched out today. See you tomorrow!';
-  end if;
-
-  return json_build_object('action', v_action, 'office', v_office.name, 'distance_m', v_dist,
-                           'late_minutes', v_row.late_minutes, 'late_status', v_row.late_status,
-                           'time', case when v_action = 'in' then v_row.in_time else v_row.out_time end,
-                           'row', row_to_json(v_row));
-end $$;
-
 -- ---------------------------------------------------------------------
 --  Leave: apply, cancel, approve / reject
 -- ---------------------------------------------------------------------
-
-create or replace function public.apply_leave(p_from date, p_to date, p_half_day boolean default false,
-                                              p_paid boolean default true, p_reason text default '')
-returns public.leave_requests language plpgsql volatile security definer set search_path = public as $$
-declare
-  v_emp   uuid := public.current_employee_id();
-  v_days  numeric;
-  v_avail numeric;
-  v_clash public.leave_requests;
-  v_row   public.leave_requests;
-begin
-  if v_emp is null then
-    raise exception 'Your login is not linked to an active employee record.';
-  end if;
-  if p_from is null or p_to is null then raise exception 'Pick a start and end date.'; end if;
-  if p_to < p_from then raise exception 'The end date is before the start date.'; end if;
-  if p_half_day and p_from <> p_to then raise exception 'A half day must start and end on the same date.'; end if;
-
-  -- one request at a time per employee, so two taps cannot both pass the checks
-  perform pg_advisory_xact_lock(hashtext('leave:' || v_emp::text));
-
-  v_days := case when p_half_day then 0.5 else public.working_days(p_from, p_to) end;
-  if public.working_days(p_from, p_to) = 0 then
-    raise exception 'Those dates are all holidays or week offs — no leave is needed.';
-  end if;
-
-  select * into v_clash from public.leave_requests
-   where employee_id = v_emp and status in ('pending', 'approved')
-     and from_date <= p_to and p_from <= to_date
-   limit 1;
-  if v_clash.id is not null then
-    raise exception 'You already have a % request for % to %. Cancel it first or pick other dates.',
-      v_clash.status, v_clash.from_date, v_clash.to_date;
-  end if;
-
-  if p_paid then
-    v_avail := (public.leave_balance(v_emp) ->> 'available')::numeric;
-    if v_days > v_avail then
-      raise exception 'You have % paid leave day(s) available but asked for %. Apply the rest as unpaid leave.', v_avail, v_days;
-    end if;
-  end if;
-
-  insert into public.leave_requests (employee_id, from_date, to_date, half_day, paid, days, reason)
-  values (v_emp, p_from, p_to, coalesce(p_half_day, false), coalesce(p_paid, true), v_days, coalesce(p_reason, ''))
-  returning * into v_row;
-  return v_row;
-end $$;
 
 create or replace function public.cancel_leave(p_id bigint) returns public.leave_requests
 language plpgsql volatile security definer set search_path = public as $$
@@ -558,21 +364,13 @@ revoke all on all tables in schema public from anon;
 grant select, insert, update, delete on all tables in schema public to authenticated;
 grant usage, select on all sequences in schema public to authenticated;
 
-revoke execute on function public.punch(double precision, double precision, double precision, text) from public, anon;
 revoke execute on function public.decide_late(bigint, boolean) from public, anon;
-revoke execute on function public.apply_leave(date, date, boolean, boolean, text)            from public, anon;
 revoke execute on function public.cancel_leave(bigint)                                     from public, anon;
 revoke execute on function public.decide_leave(bigint, boolean)                            from public, anon;
-revoke execute on function public.leave_balance(uuid)                                      from public, anon;
-revoke execute on function public.working_days(date, date)                                 from public, anon;
 revoke execute on function public.team_birthdays()                                         from public, anon;
-grant execute on function public.punch(double precision, double precision, double precision, text) to authenticated;
 grant execute on function public.decide_late(bigint, boolean) to authenticated;
-grant execute on function public.apply_leave(date, date, boolean, boolean, text)            to authenticated;
 grant execute on function public.cancel_leave(bigint)                                     to authenticated;
 grant execute on function public.decide_leave(bigint, boolean)                            to authenticated;
-grant execute on function public.leave_balance(uuid)                                      to authenticated;
-grant execute on function public.working_days(date, date)                                 to authenticated;
 grant execute on function public.team_birthdays()                                         to authenticated;
 
 -- Helper functions used inside RLS policies: signed-in users only.
@@ -604,3 +402,422 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke execute on function public.public_branding() from public;
 grant  execute on function public.public_branding() to anon, authenticated;
+
+-- =====================================================================
+--  v3: office hours with grace, short Saturdays, work modes, regularisation,
+--  policies, profile changes, notifications, email queue, letterhead details
+-- =====================================================================
+alter table public.settings add column if not exists grace_minutes    int    not null default 15;    -- 10:15 in / 18:45 out still a full day
+alter table public.settings add column if not exists short_saturdays  int[]  not null default '{1,3}'; -- 1st and 3rd Saturday: short day
+alter table public.settings add column if not exists short_day_end    time   not null default '14:00';
+alter table public.settings add column if not exists legal_name       text   not null default '';
+alter table public.settings add column if not exists tagline          text   not null default '';
+alter table public.settings add column if not exists cin              text   not null default '';
+alter table public.settings add column if not exists gstin            text   not null default '';
+alter table public.settings add column if not exists phone            text   not null default '';
+alter table public.settings add column if not exists company_email    text   not null default '';
+alter table public.settings add column if not exists website          text   not null default '';
+alter table public.settings add column if not exists letterhead_fields text[] not null default '{name,tagline,cin,gstin,phone,email,website,address}';
+alter table public.settings add column if not exists payslip_fields    text[] not null default '{name,cin,gstin}';
+alter table public.settings add column if not exists onboarding_subject text not null default 'Welcome to Perpetual Capital';
+alter table public.settings add column if not exists onboarding_body    text not null default '';
+
+create table if not exists public.work_modes (
+  id             bigint generated always as identity primary key,
+  name           text not null,
+  needs_approval boolean not null default false,
+  active         boolean not null default true,
+  created_at     timestamptz not null default now()
+);
+
+alter table public.attendance add column if not exists work_mode_id    bigint references public.work_modes(id) on delete set null;
+alter table public.attendance add column if not exists work_note       text;
+alter table public.attendance add column if not exists mode_status     text;   -- pending | approved | rejected
+alter table public.attendance add column if not exists mode_decided_by uuid;
+alter table public.attendance add column if not exists regularised     boolean not null default false;
+alter table public.attendance drop constraint if exists attendance_mode_chk;
+alter table public.attendance add constraint attendance_mode_chk check (mode_status is null or mode_status in ('pending','approved','rejected'));
+
+create table if not exists public.regularisations (
+  id          bigint generated always as identity primary key,
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  work_date   date not null,
+  in_time     time not null,
+  out_time    time not null,
+  reason      text not null,
+  status      text not null default 'pending' check (status in ('pending','approved','rejected','cancelled')),
+  decided_by  uuid,
+  decided_at  timestamptz,
+  created_at  timestamptz not null default now(),
+  constraint regularisation_times_chk check (out_time > in_time)
+);
+
+create table if not exists public.company_documents (
+  id          bigint generated always as identity primary key,
+  title       text not null,
+  category    text not null,
+  file_path   text not null,                  -- storage: company-docs/<path>
+  file_name   text not null,
+  size_bytes  int,
+  onboarding  boolean not null default false, -- attach to on-boarding emails
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.profile_change_requests (
+  id          bigint generated always as identity primary key,
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  changes     jsonb not null,                 -- { email?, mobile?, address? }
+  proof_path  text,                           -- storage: proofs/<employee id>/<file>
+  status      text not null default 'pending' check (status in ('pending','approved','rejected','cancelled')),
+  hr_note     text,
+  decided_by  uuid,
+  decided_at  timestamptz,
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.notifications (
+  id          bigint generated always as identity primary key,
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  title       text not null,
+  body        text not null default '',
+  read_at     timestamptz,
+  created_at  timestamptz not null default now()
+);
+create index if not exists notifications_emp_idx on public.notifications (employee_id, created_at desc);
+
+-- Emails waiting to be sent by the "mailer" GitHub Action (Microsoft 365 SMTP).
+create table if not exists public.outbox (
+  id          bigint generated always as identity primary key,
+  kind        text not null check (kind in ('email','payslips')),
+  payload     jsonb not null,
+  status      text not null default 'queued' check (status in ('queued','sending','sent','failed')),
+  error       text,
+  created_by  uuid,
+  created_at  timestamptz not null default now(),
+  sent_at     timestamptz
+);
+
+-- Weight of a day: 0 = week off / holiday, 0.5 = short Saturday, 1 = full working day.
+create or replace function public.day_weight(d date) returns numeric
+language sql stable security definer set search_path = public as $$
+  select case
+    when extract(dow from d)::int = any (s.week_offs) or exists (select 1 from public.holidays h where h.date = d) then 0
+    when extract(dow from d)::int = 6 and ceil(extract(day from d) / 7.0)::int = any (s.short_saturdays) then 0.5
+    else 1 end
+  from public.settings s where s.id = 1
+$$;
+
+drop function if exists public.working_days(date, date);
+create or replace function public.working_days(p_from date, p_to date) returns numeric
+language sql stable security definer set search_path = public as $$
+  select coalesce(sum(public.day_weight(g::date)), 0) from generate_series(p_from, p_to, interval '1 day') g
+$$;
+
+-- Paid leave used: full-day leave on a day the employee actually worked is not counted.
+create or replace function public.leave_used(p_emp uuid, p_paid boolean, p_status text) returns numeric
+language sql stable security definer set search_path = public as $$
+  select coalesce(sum(case when l.half_day then l.days else (
+           select coalesce(sum(public.day_weight(g::date)), 0) from generate_series(l.from_date, l.to_date, interval '1 day') g
+            where not exists (select 1 from public.attendance a where a.employee_id = l.employee_id and a.work_date = g::date and a.in_time is not null)) end), 0)
+    from public.leave_requests l where l.employee_id = p_emp and l.paid = p_paid and l.status = p_status
+$$;
+
+create or replace function public.leave_balance(p_employee uuid default null) returns json
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_emp public.employees; v_set public.settings; v_start date; v_today date := public.today_ist();
+  v_months int := 0; v_earned numeric; v_taken numeric; v_pending numeric; v_unpaid numeric;
+begin
+  select * into v_emp from public.employees where id = coalesce(p_employee, public.current_employee_id());
+  if v_emp.id is null then raise exception 'No employee record is linked to this login.'; end if;
+  if v_emp.user_id is distinct from auth.uid() and not public.is_hr() and auth.uid() is not null then
+    raise exception 'You can only see your own leave balance.';
+  end if;
+  select * into v_set from public.settings where id = 1;
+  if v_emp.joining_date >= v_set.go_live_date then
+    v_start := date_trunc('month', v_emp.joining_date)::date
+               + case when extract(day from v_emp.joining_date) > 15 then interval '1 month' else interval '0' end;
+  else v_start := date_trunc('month', v_set.go_live_date)::date; end if;
+  if v_start <= date_trunc('month', v_today)::date then
+    v_months := (extract(year from v_today)::int * 12 + extract(month from v_today)::int)
+              - (extract(year from v_start)::int * 12 + extract(month from v_start)::int) + 1;
+  end if;
+  v_earned  := v_emp.opening_leave + v_months * v_set.leave_per_month;
+  v_taken   := public.leave_used(v_emp.id, true, 'approved');
+  v_pending := (select coalesce(sum(days), 0) from public.leave_requests where employee_id = v_emp.id and paid and status = 'pending');
+  v_unpaid  := public.leave_used(v_emp.id, false, 'approved');
+  return json_build_object('employee_id', v_emp.id, 'earned', round(v_earned, 2), 'taken', round(v_taken, 2),
+    'pending', round(v_pending, 2), 'available', round(v_earned - v_taken - v_pending, 2), 'unpaid_taken', round(v_unpaid, 2),
+    'accrual_start', v_start, 'months_accrued', v_months);
+end $$;
+
+-- Apply for leave. Paid leave beyond the balance is split off automatically as unpaid leave.
+drop function if exists public.apply_leave(date, date, boolean, boolean, text);
+create or replace function public.apply_leave(p_from date, p_to date, p_half_day boolean default false,
+                                              p_paid boolean default true, p_reason text default '')
+returns json language plpgsql volatile security definer set search_path = public as $$
+declare
+  v_emp uuid := public.current_employee_id();
+  v_total numeric; v_avail numeric; v_cum numeric := 0; v_w numeric; v_paid_to date; v_d date;
+  v_clash public.leave_requests; v_paid_days numeric := 0; v_unpaid_days numeric := 0;
+begin
+  if v_emp is null then raise exception 'Your login is not linked to an active employee record.'; end if;
+  if p_from is null or p_to is null then raise exception 'Pick a start and end date.'; end if;
+  if p_to < p_from then raise exception 'The end date is before the start date.'; end if;
+  if p_half_day and p_from <> p_to then raise exception 'A half day must start and end on the same date.'; end if;
+  perform pg_advisory_xact_lock(hashtext('leave:' || v_emp::text));
+  v_total := public.working_days(p_from, p_to);
+  if v_total = 0 then raise exception 'Those dates are all holidays or week offs — no leave is needed.'; end if;
+  if p_half_day then v_total := least(0.5, v_total); end if;
+  select * into v_clash from public.leave_requests
+   where employee_id = v_emp and status in ('pending', 'approved') and from_date <= p_to and p_from <= to_date limit 1;
+  if v_clash.id is not null then
+    raise exception 'You already have a % request for % to %. Cancel it first or pick other dates.', v_clash.status, v_clash.from_date, v_clash.to_date;
+  end if;
+  if not p_paid then
+    v_unpaid_days := v_total;
+  else
+    v_avail := greatest(0, (public.leave_balance(v_emp) ->> 'available')::numeric);
+    if p_half_day then
+      if v_avail >= v_total then v_paid_days := v_total; v_paid_to := p_from; else v_unpaid_days := v_total; end if;
+    else
+      for v_d in select g::date from generate_series(p_from, p_to, interval '1 day') g loop
+        v_w := public.day_weight(v_d);
+        exit when v_cum + v_w > v_avail;
+        v_cum := v_cum + v_w; v_paid_to := v_d;
+      end loop;
+      v_paid_days := v_cum;
+      v_unpaid_days := v_total - v_cum;
+      if v_paid_days = 0 then v_paid_to := null; end if;
+    end if;
+  end if;
+  if v_paid_days > 0 then
+    insert into public.leave_requests (employee_id, from_date, to_date, half_day, paid, days, reason)
+    values (v_emp, p_from, v_paid_to, coalesce(p_half_day, false), true, v_paid_days, coalesce(p_reason, ''));
+  end if;
+  if v_unpaid_days > 0 then
+    insert into public.leave_requests (employee_id, from_date, to_date, half_day, paid, days, reason)
+    values (v_emp, case when v_paid_to is null then p_from else v_paid_to + 1 end, p_to, coalesce(p_half_day, false), false, v_unpaid_days,
+            coalesce(p_reason, '') || case when p_paid then ' (no paid leave left — unpaid)' else '' end);
+  end if;
+  return json_build_object('paid_days', v_paid_days, 'unpaid_days', v_unpaid_days);
+end $$;
+
+-- Punch in / out. A work mode (client visit, work from home…) replaces the office location check.
+drop function if exists public.punch(double precision, double precision, double precision);
+drop function if exists public.punch(double precision, double precision, double precision, text);
+create or replace function public.punch(p_lat double precision, p_lng double precision, p_accuracy double precision default 0,
+                                        p_late_reason text default null, p_mode_id bigint default null, p_note text default null)
+returns json language plpgsql volatile security definer set search_path = public as $$
+declare
+  v_emp uuid := public.current_employee_id(); v_today date := public.today_ist();
+  v_set public.settings; v_mode public.work_modes; v_office record; v_office_id bigint; v_office_name text; v_row public.attendance;
+  v_tol double precision := least(greatest(coalesce(p_accuracy, 0), 0), 100);
+  v_dist int; v_action text; v_after int := 0; v_late int := 0; v_prior int := 0; v_needs boolean := false; v_geo boolean;
+begin
+  if v_emp is null then raise exception 'Your login is not linked to an active employee record. Ask HR to check your email in the employee list.'; end if;
+  select * into v_row from public.attendance where employee_id = v_emp and work_date = v_today for update;
+  if v_row.out_time is not null then raise exception 'You have already punched out today. See you tomorrow!'; end if;
+  if v_row.in_time is null and p_mode_id is not null then
+    select * into v_mode from public.work_modes where id = p_mode_id and active;
+    if v_mode.id is null then raise exception 'That option is no longer available. Pick another.'; end if;
+  end if;
+  v_geo := case when v_row.in_time is null then p_mode_id is null else v_row.work_mode_id is null end;
+  if v_geo then
+    if p_lat is null or p_lng is null or p_lat not between -90 and 90 or p_lng not between -180 and 180 then
+      raise exception 'Your location could not be read. Turn on location (GPS) and try again.';
+    end if;
+    select o.id, o.name, o.radius_m, public.haversine_m(p_lat, p_lng, o.lat, o.lng) as dist into v_office
+      from public.office_locations o where o.active order by 4 limit 1;
+    if v_office.id is null then raise exception 'No office location has been set up yet. Ask HR to add one in Settings.'; end if;
+    v_dist := round(v_office.dist); v_office_id := v_office.id; v_office_name := v_office.name;
+    if v_office.dist > v_office.radius_m + v_tol then
+      raise exception 'You are % from %. Move within % m of the office, or choose another option such as a client visit.',
+        case when v_dist >= 1000 then round(v_dist / 1000.0, 1) || ' km' else v_dist || ' m' end, v_office.name, v_office.radius_m;
+    end if;
+  end if;
+
+  if v_row.in_time is null then
+    select * into v_set from public.settings where id = 1;
+    v_after := greatest(0, floor(extract(epoch from ((now() at time zone 'Asia/Kolkata')::time - v_set.office_start)) / 60))::int;
+    if v_after > v_set.grace_minutes then
+      v_late := v_after;
+      select count(*) into v_prior from public.attendance
+       where employee_id = v_emp and late_minutes > 0 and work_date < v_today and work_date >= date_trunc('month', v_today)::date;
+      v_needs := v_late > v_set.late_buffer_minutes or v_prior >= v_set.late_marks_allowed;
+      if v_needs and length(btrim(coalesce(p_late_reason, ''))) < 3 then
+        raise exception 'LATE_REASON_REQUIRED: You are % min late today. Add a reason — HR will review it.', v_late;
+      end if;
+    end if;
+    if v_row.id is null then
+      insert into public.attendance (employee_id, work_date) values (v_emp, v_today) returning * into v_row;
+    end if;
+    update public.attendance set in_time = now(), in_lat = p_lat, in_lng = p_lng, in_accuracy_m = p_accuracy,
+           in_distance_m = v_dist, in_office_id = v_office_id,
+           late_minutes = v_late, late_reason = case when v_late > 0 then nullif(btrim(p_late_reason), '') end,
+           late_status = case when v_needs then 'pending' end,
+           work_mode_id = v_mode.id, work_note = nullif(btrim(p_note), ''),
+           mode_status = case when v_mode.needs_approval then 'pending' end
+     where id = v_row.id returning * into v_row;
+    v_action := 'in';
+  else
+    update public.attendance set out_time = now(), out_lat = p_lat, out_lng = p_lng, out_accuracy_m = p_accuracy,
+           out_distance_m = v_dist, out_office_id = v_office_id
+     where id = v_row.id returning * into v_row;
+    v_action := 'out';
+  end if;
+  return json_build_object('action', v_action, 'office', coalesce(v_office_name, v_mode.name, (select name from public.work_modes where id = v_row.work_mode_id)),
+    'distance_m', v_dist, 'late_minutes', v_row.late_minutes, 'late_status', v_row.late_status, 'mode_status', v_row.mode_status,
+    'time', case when v_action = 'in' then v_row.in_time else v_row.out_time end, 'row', row_to_json(v_row));
+end $$;
+
+create or replace function public.decide_mode(p_id bigint, p_approve boolean) returns public.attendance
+language plpgsql volatile security definer set search_path = public as $$
+declare v_row public.attendance;
+begin
+  if not public.is_hr() then raise exception 'Only HR can approve this.'; end if;
+  update public.attendance set mode_status = case when p_approve then 'approved' else 'rejected' end, mode_decided_by = auth.uid()
+   where id = p_id and mode_status = 'pending' returning * into v_row;
+  if v_row.id is null then raise exception 'That day has already been decided.'; end if;
+  return v_row;
+end $$;
+
+-- Regularisation: an employee asks HR to fix a day they forgot to punch.
+create or replace function public.request_regularisation(p_date date, p_in time, p_out time, p_reason text) returns public.regularisations
+language plpgsql volatile security definer set search_path = public as $$
+declare v_emp uuid := public.current_employee_id(); v_row public.regularisations;
+begin
+  if v_emp is null then raise exception 'Your login is not linked to an active employee record.'; end if;
+  if p_date > public.today_ist() then raise exception 'You can only regularise today or earlier days.'; end if;
+  if p_out <= p_in then raise exception 'The out time must be after the in time.'; end if;
+  if length(btrim(coalesce(p_reason, ''))) < 3 then raise exception 'Add a reason so HR can approve it.'; end if;
+  if exists (select 1 from public.regularisations where employee_id = v_emp and work_date = p_date and status = 'pending') then
+    raise exception 'You already have a request waiting for this date.';
+  end if;
+  insert into public.regularisations (employee_id, work_date, in_time, out_time, reason)
+  values (v_emp, p_date, p_in, p_out, btrim(p_reason)) returning * into v_row;
+  return v_row;
+end $$;
+
+create or replace function public.decide_regularisation(p_id bigint, p_approve boolean) returns public.regularisations
+language plpgsql volatile security definer set search_path = public as $$
+declare v_row public.regularisations; v_in timestamptz; v_out timestamptz;
+begin
+  if not public.is_hr() then raise exception 'Only HR can approve regularisation.'; end if;
+  update public.regularisations set status = case when p_approve then 'approved' else 'rejected' end, decided_by = auth.uid(), decided_at = now()
+   where id = p_id and status = 'pending' returning * into v_row;
+  if v_row.id is null then raise exception 'That request is no longer waiting.'; end if;
+  if p_approve then
+    v_in := (v_row.work_date + v_row.in_time) at time zone 'Asia/Kolkata';
+    v_out := (v_row.work_date + v_row.out_time) at time zone 'Asia/Kolkata';
+    insert into public.attendance (employee_id, work_date, in_time, out_time, regularised)
+    values (v_row.employee_id, v_row.work_date, v_in, v_out, true)
+    on conflict (employee_id, work_date) do update
+      set in_time = coalesce(public.attendance.in_time, excluded.in_time), out_time = excluded.out_time, regularised = true,
+          late_status = case when public.attendance.late_status = 'pending' then 'approved' else public.attendance.late_status end;
+  end if;
+  insert into public.notifications (employee_id, title, body)
+  values (v_row.employee_id, case when p_approve then 'Attendance regularised' else 'Regularisation not approved' end,
+          to_char(v_row.work_date, 'DD Mon YYYY') || ' · ' || to_char(v_row.in_time, 'HH12:MI am') || ' – ' || to_char(v_row.out_time, 'HH12:MI am'));
+  return v_row;
+end $$;
+
+-- Profile changes (email, mobile, address) need HR approval.
+create or replace function public.request_profile_change(p_changes jsonb, p_proof text default null) returns public.profile_change_requests
+language plpgsql volatile security definer set search_path = public as $$
+declare v_emp uuid := public.current_employee_id(); v_row public.profile_change_requests; v_clean jsonb;
+begin
+  if v_emp is null then raise exception 'Your login is not linked to an active employee record.'; end if;
+  select jsonb_object_agg(key, value) into v_clean from jsonb_each(p_changes) where key in ('email','mobile','address') and coalesce(value #>> '{}', '') <> '';
+  if v_clean is null then raise exception 'Enter at least one change.'; end if;
+  if v_clean ? 'mobile' and (v_clean ->> 'mobile') !~ '^[0-9]{10}$' then raise exception 'Mobile must be 10 digits.'; end if;
+  if v_clean ? 'email' and (v_clean ->> 'email') !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'Enter a valid email.'; end if;
+  if exists (select 1 from public.profile_change_requests where employee_id = v_emp and status = 'pending') then
+    raise exception 'You already have a change waiting for HR.';
+  end if;
+  insert into public.profile_change_requests (employee_id, changes, proof_path) values (v_emp, v_clean, p_proof) returning * into v_row;
+  return v_row;
+end $$;
+
+create or replace function public.decide_profile_change(p_id bigint, p_approve boolean, p_note text default null) returns public.profile_change_requests
+language plpgsql volatile security definer set search_path = public, auth as $$
+declare v_row public.profile_change_requests; v_emp public.employees; v_email text;
+begin
+  if not public.is_hr() then raise exception 'Only HR can approve profile changes.'; end if;
+  update public.profile_change_requests set status = case when p_approve then 'approved' else 'rejected' end,
+         hr_note = p_note, decided_by = auth.uid(), decided_at = now()
+   where id = p_id and status = 'pending' returning * into v_row;
+  if v_row.id is null then raise exception 'That request is no longer waiting.'; end if;
+  select * into v_emp from public.employees where id = v_row.employee_id;
+  if p_approve then
+    v_email := lower(btrim(v_row.changes ->> 'email'));
+    if v_email is not null then
+      if exists (select 1 from public.employees where lower(email) = v_email and id <> v_emp.id) then
+        raise exception 'Another employee already uses %.', v_email;
+      end if;
+      if v_emp.user_id is not null then update auth.users set email = v_email where id = v_emp.user_id; end if;
+    end if;
+    update public.employees set email = coalesce(v_email, email), mobile = coalesce(v_row.changes ->> 'mobile', mobile),
+           address = coalesce(v_row.changes ->> 'address', address) where id = v_emp.id;
+    if v_emp.user_id is not null then update public.employees set user_id = v_emp.user_id where id = v_emp.id; end if;
+  end if;
+  insert into public.notifications (employee_id, title, body)
+  values (v_emp.id, case when p_approve then 'Your profile has been updated' else 'Profile change not approved' end,
+          coalesce(nullif(p_note, ''), case when p_approve then 'HR approved your change' || case when v_email is not null then '. Sign in with ' || v_email || ' from now on.' else '.' end else 'Contact HR for details.' end));
+  return v_row;
+end $$;
+
+-- RLS for the new tables
+alter table public.work_modes              enable row level security;
+alter table public.regularisations         enable row level security;
+alter table public.company_documents       enable row level security;
+alter table public.profile_change_requests enable row level security;
+alter table public.notifications           enable row level security;
+alter table public.outbox                  enable row level security;
+drop policy if exists modes_read on public.work_modes;              create policy modes_read on public.work_modes for select to authenticated using (true);
+drop policy if exists modes_write on public.work_modes;             create policy modes_write on public.work_modes for all to authenticated using (public.is_hr()) with check (public.is_hr());
+drop policy if exists reg_read on public.regularisations;           create policy reg_read on public.regularisations for select to authenticated using (employee_id = public.current_employee_id() or public.is_hr());
+drop policy if exists reg_cancel on public.regularisations;         create policy reg_cancel on public.regularisations for update to authenticated using (employee_id = public.current_employee_id() and status = 'pending') with check (employee_id = public.current_employee_id() and status in ('pending','cancelled'));
+drop policy if exists reg_hr on public.regularisations;             create policy reg_hr on public.regularisations for all to authenticated using (public.is_hr()) with check (public.is_hr());
+drop policy if exists docs_read on public.company_documents;        create policy docs_read on public.company_documents for select to authenticated using (true);
+drop policy if exists docs_write on public.company_documents;       create policy docs_write on public.company_documents for all to authenticated using (public.is_hr()) with check (public.is_hr());
+drop policy if exists pcr_read on public.profile_change_requests;   create policy pcr_read on public.profile_change_requests for select to authenticated using (employee_id = public.current_employee_id() or public.is_hr());
+drop policy if exists pcr_hr on public.profile_change_requests;     create policy pcr_hr on public.profile_change_requests for all to authenticated using (public.is_hr()) with check (public.is_hr());
+drop policy if exists notif_read on public.notifications;           create policy notif_read on public.notifications for select to authenticated using (employee_id = public.current_employee_id() or public.is_hr());
+drop policy if exists notif_mark on public.notifications;           create policy notif_mark on public.notifications for update to authenticated using (employee_id = public.current_employee_id()) with check (employee_id = public.current_employee_id());
+drop policy if exists notif_hr on public.notifications;             create policy notif_hr on public.notifications for insert to authenticated with check (public.is_hr());
+drop policy if exists outbox_hr on public.outbox;                   create policy outbox_hr on public.outbox for all to authenticated using (public.is_hr()) with check (public.is_hr());
+
+revoke all on all tables in schema public from anon;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+revoke execute on function public.punch(double precision, double precision, double precision, text, bigint, text) from public, anon;
+grant  execute on function public.punch(double precision, double precision, double precision, text, bigint, text) to authenticated;
+revoke execute on function public.apply_leave(date, date, boolean, boolean, text) from public, anon;
+grant  execute on function public.apply_leave(date, date, boolean, boolean, text) to authenticated;
+revoke execute on function public.working_days(date, date) from public, anon;
+grant  execute on function public.working_days(date, date) to authenticated;
+revoke execute on function public.leave_balance(uuid) from public, anon;
+grant  execute on function public.leave_balance(uuid) to authenticated;
+do $$ declare f text; begin
+  foreach f in array array['public.day_weight(date)', 'public.leave_used(uuid, boolean, text)', 'public.decide_mode(bigint, boolean)',
+    'public.request_regularisation(date, time, time, text)', 'public.decide_regularisation(bigint, boolean)',
+    'public.request_profile_change(jsonb, text)', 'public.decide_profile_change(bigint, boolean, text)'] loop
+    execute format('revoke execute on function %s from public, anon', f);
+    execute format('grant execute on function %s to authenticated', f);
+  end loop;
+end $$;
+
+-- File storage (Supabase only): policy documents for everyone, address proofs private.
+do $$ begin
+  if to_regclass('storage.buckets') is null then return; end if;
+  insert into storage.buckets (id, name, public) values ('company-docs', 'company-docs', false), ('proofs', 'proofs', false) on conflict (id) do nothing;
+  drop policy if exists hrms_docs_read on storage.objects;
+  create policy hrms_docs_read on storage.objects for select to authenticated using (bucket_id = 'company-docs');
+  drop policy if exists hrms_docs_write on storage.objects;
+  create policy hrms_docs_write on storage.objects for all to authenticated using (bucket_id = 'company-docs' and public.is_hr()) with check (bucket_id = 'company-docs' and public.is_hr());
+  drop policy if exists hrms_proofs_own on storage.objects;
+  create policy hrms_proofs_own on storage.objects for insert to authenticated with check (bucket_id = 'proofs' and (storage.foldername(name))[1] = public.current_employee_id()::text);
+  drop policy if exists hrms_proofs_read on storage.objects;
+  create policy hrms_proofs_read on storage.objects for select to authenticated using (bucket_id = 'proofs' and ((storage.foldername(name))[1] = public.current_employee_id()::text or public.is_hr()));
+end $$;

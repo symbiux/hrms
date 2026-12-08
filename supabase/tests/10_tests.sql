@@ -43,9 +43,11 @@ do $$ begin
 end $$;
 select 'ok: sign-up guard and auto-link' as test;
 
--- working_days: 1–31 Dec 2026 has 4 Sundays and Christmas → 31 − 4 − 1 = 26
+-- working_days: 1–31 Dec 2026 has 4 Sundays, Christmas, and the 1st and 3rd Saturdays (5th, 19th) count half
+-- → 31 − 4 − 1 − 0.5 − 0.5 = 25
 do $$ begin
-  assert working_days('2026-12-01', '2026-12-31') = 26, 'FAIL: working_days December';
+  assert working_days('2026-12-01', '2026-12-31') = 25, 'FAIL: working_days December ' || working_days('2026-12-01', '2026-12-31');
+  assert day_weight('2026-12-05') = 0.5 and day_weight('2026-12-12') = 1 and day_weight('2026-12-19') = 0.5, 'FAIL: short Saturdays';
   assert working_days('2026-12-21', '2026-12-27') = 5, 'FAIL: working_days Christmas week';
   assert working_days('2026-12-06', '2026-12-06') = 0, 'FAIL: Sunday counted';
 end $$;
@@ -94,14 +96,16 @@ do $$ declare r json; n int; begin
   perform apply_leave('2026-12-21', '2026-12-27', false, true, 'Year end');        -- 5 days (Sun + Christmas skipped)
   r := leave_balance();
   assert (r->>'pending')::numeric = 10 and (r->>'available')::numeric = 0.5, 'FAIL: balance after apply ' || r::text;
-  begin perform apply_leave('2026-12-14', '2026-12-14', false, true, ''); raise exception 'FAIL: overdrawn paid leave accepted';
-  exception when others then if sqlerrm not like 'You have 0.50 paid leave day(s) available but asked for 1%' then raise; end if; end;
-  perform apply_leave('2026-12-14', '2026-12-14', true, true, 'Doctor');           -- half day fits
+  r := apply_leave('2026-12-14', '2026-12-14', false, true, '');                    -- 1 day asked, 0.5 left → whole day unpaid
+  assert (r->>'paid_days')::numeric = 0 and (r->>'unpaid_days')::numeric = 1, 'FAIL: auto-unpaid ' || r::text;
+  perform apply_leave('2026-12-15', '2026-12-15', true, true, 'Doctor');           -- half day fits the 0.5 left
+  r := apply_leave('2026-12-05', '2026-12-05', false, false, 'Short Saturday');    -- 1st Saturday counts half
+  assert (r->>'unpaid_days')::numeric = 0.5, 'FAIL: short Saturday leave ' || r::text;
   begin perform apply_leave('2026-12-10', '2026-12-15', false, false, ''); raise exception 'FAIL: overlap accepted';
   exception when others then if sqlerrm not like 'You already have a pending request%' then raise; end if; end;
   begin perform apply_leave('2026-12-13', '2026-12-13', false, false, ''); raise exception 'FAIL: Sunday leave accepted';
   exception when others then if sqlerrm not like 'Those dates are all holidays%' then raise; end if; end;
-  perform apply_leave('2026-12-15', '2026-12-16', false, false, 'Unpaid');         -- unpaid is not limited by balance
+  perform apply_leave('2026-12-16', '2026-12-17', false, false, 'Unpaid');         -- unpaid is not limited by balance
   begin perform decide_leave((select max(id) from leave_requests), true); raise exception 'FAIL: employee approved leave';
   exception when others then if sqlerrm not like 'Only HR%' then raise; end if; end;
 end $$;
@@ -153,6 +157,12 @@ do $$ declare r json; begin
   r := leave_balance();
   assert (r->>'earned')::numeric = 10.5 and (r->>'taken')::numeric = 5 and (r->>'pending')::numeric = 0.5
      and (r->>'available')::numeric = 5 and (r->>'unpaid_taken')::numeric = 0, 'FAIL: final balance ' || r::text;
+  -- regularisation request for a day without punches
+  perform request_regularisation('2026-12-02', '10:00', '19:00', 'Forgot to punch — was at the office');
+  -- profile change with HR approval
+  perform request_profile_change('{"mobile": "9123456780", "address": "Kothrud, Pune"}'::jsonb);
+  begin perform request_profile_change('{"mobile": "9000000000"}'::jsonb); raise exception 'FAIL: second pending change accepted';
+  exception when others then if sqlerrm not like 'You already have a change waiting%' then raise; end if; end;
   begin update settings set leave_per_month = 10; exception when others then null; end;
   assert (select leave_per_month from settings) = 1.5, 'FAIL: employee changed settings';
 end $$;
@@ -229,3 +239,46 @@ do $$ begin
 end $$;
 commit;
 select 'ok: late marks — buffer, 3 a month, reason, HR decision; documents HR-only' as test;
+
+-- ---------- HR decisions, worked-on-leave, work modes ----------
+create or replace function public.today_ist() returns date language sql stable as $$ select date '2026-12-12' $$;
+insert into work_modes (name, needs_approval) values ('Client visit', true);
+-- A worked on 8 Dec although approved leave covered 7–11 Dec: that day is not taken from the balance
+insert into attendance (employee_id, work_date, in_time, out_time) select id, '2026-12-08', now(), now() from employees where emp_code = 'PC002';
+update settings set office_start = ((now() at time zone 'Asia/Kolkata') - interval '30 minutes')::time;
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+do $$ declare r json; reg regularisations; pc profile_change_requests; begin
+  assert (leave_balance((select id from employees where emp_code = 'PC002'))->>'taken')::numeric = 4, 'FAIL: worked-on-leave day still counted';
+  reg := decide_regularisation((select id from regularisations where status = 'pending'), true);
+  assert (select regularised and out_time is not null from attendance where employee_id = reg.employee_id and work_date = '2026-12-02'), 'FAIL: regularisation not applied';
+  pc := decide_profile_change((select id from profile_change_requests where status = 'pending'), true, null);
+  assert (select mobile from employees where emp_code = 'PC002') = '9123456780', 'FAIL: profile change not applied';
+  assert (select count(*) from notifications where employee_id = pc.employee_id) = 2, 'FAIL: notifications';
+  r := punch(null, null, 0, null, (select id from work_modes limit 1), 'Visiting ABC Ltd');   -- no GPS needed
+  assert r->>'mode_status' = 'pending' and (r->>'late_minutes')::int between 29 and 31, 'FAIL: mode punch ' || r::text;
+  perform decide_mode((r->'row'->>'id')::bigint, true);
+end $$;
+commit;
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
+do $$ begin
+  assert (select count(*) from notifications) = 2, 'FAIL: employee sees own notifications';
+  update notifications set read_at = now();
+  begin insert into outbox (kind, payload) values ('email', '{}'); raise exception 'FAIL: employee queued an email';
+  exception when insufficient_privilege then null; end;
+end $$;
+commit;
+-- within the 15-minute grace there is no late mark
+update settings set office_start = ((now() at time zone 'Asia/Kolkata') - interval '10 minutes')::time;
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
+do $$ declare r json; begin
+  r := punch(19.0760, 72.8777, 10);
+  assert (r->>'late_minutes')::int = 0, 'FAIL: grace period ' || r::text;
+end $$;
+commit;
+select 'ok: short Saturdays, auto-unpaid, worked-on-leave, regularisation, profile change, notifications, work modes, grace' as test;
