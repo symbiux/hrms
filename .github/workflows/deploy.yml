@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # Daily rebuild so a logo or app name changed in Settings → Branding reaches the install icon.
+  schedule:
+    - cron: '43 0 * * *'   # 06:13 IST
 
 permissions:
   contents: read

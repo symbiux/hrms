@@ -135,7 +135,7 @@ export default function Settings() {
                 {s.logo_data && <button type="button" className="btn-ghost" onClick={() => setS((x) => ({ ...x, logo_data: '' }))}><RotateCcw className="w-4 h-4" />Use default</button>}
               </div>
             </div>
-            <p className="hint">Square images look best. PNG, JPG, SVG or WebP; it’s resized to 256 × 256.</p>
+            <p className="hint">Square images look best. PNG, JPG, SVG or WebP; it’s resized to 256 × 256. The menu and browser tab update straight away; the icon used when installing the app updates within a day.</p>
             <TextInput label="App name" name="app_name" className="mt-4" value={s.app_name} onChange={set('app_name')} error={err.app_name} hint="The last word is shown in a lighter weight, e.g. Perpetual Capital HRMS." />
             <div className="mt-3 rounded-2xl bg-navy px-4 py-3.5" aria-label="Preview">
               <PreviewLogo name={s.app_name || DEFAULT_APP_NAME} logo={s.logo_data} />
