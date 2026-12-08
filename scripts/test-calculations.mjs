@@ -12,7 +12,7 @@ import { isPAN, isAadhaar, isMobile, maskAadhaar } from '../src/lib/validate.js'
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log('  ✓ ' + name); };
-const settings = { ...DEFAULT_SETTINGS, go_live_date: '2026-04-01', week_offs: [0], half_day_hours: 4.5, leave_per_month: 1.5 };
+const settings = { ...DEFAULT_SETTINGS, go_live_date: '2026-04-01', week_offs: [0], half_day_hours: 4.5, leave_per_month: 1.5, short_saturdays: [1, 3] };
 const ts = (date, hhmm) => new Date(`${date}T${hhmm}:00+05:30`).toISOString();
 
 /** Full attendance for every working day of a month, with per-date overrides. */
@@ -22,9 +22,9 @@ function fixture(empId, ym, special = {}) {
   for (const d of days) {
     const s = special[d];
     if (s === 'absent' || s === 'leave') continue;
-    if (s === 'half') rows.push({ employee_id: empId, work_date: d, in_time: ts(d, '09:30'), out_time: ts(d, '13:00') });
-    else if (s === 'nopunchout') rows.push({ employee_id: empId, work_date: d, in_time: ts(d, '09:30'), out_time: null });
-    else rows.push({ employee_id: empId, work_date: d, in_time: ts(d, '09:30'), out_time: ts(d, '18:30') });
+    if (s === 'half') rows.push({ employee_id: empId, work_date: d, in_time: ts(d, '10:00'), out_time: ts(d, '13:00') });
+    else if (s === 'nopunchout') rows.push({ employee_id: empId, work_date: d, in_time: ts(d, '10:00'), out_time: null });
+    else rows.push({ employee_id: empId, work_date: d, in_time: ts(d, '10:00'), out_time: ts(d, '19:00') });
   }
   return rows;
 }
@@ -70,17 +70,29 @@ ok('Example 3: holiday + paid leave + half-day paid leave cost nothing', () => {
   assert.equal(slip.summary.paid_leave, 1.5);
 });
 
-ok('Example 4: half-day threshold — 4h 29m is a half day, 4h 30m is present', () => {
+ok('Example 4: full day = in by 10:15 and out from 6:45 pm; short Saturday 10–2 is a full day', () => {
   const emp = { id: 'e4', joining_date: '2024-01-01' };
-  const att = [
-    { employee_id: 'e4', work_date: '2026-11-02', in_time: ts('2026-11-02', '09:00'), out_time: ts('2026-11-02', '13:29') },
-    { employee_id: 'e4', work_date: '2026-11-03', in_time: ts('2026-11-03', '09:00'), out_time: ts('2026-11-03', '13:30') },
-  ];
+  const row = (d, i, o) => ({ employee_id: 'e4', work_date: d, in_time: ts(d, i), out_time: ts(d, o) });
+  const att = [row('2026-11-02', '10:15', '18:45'), row('2026-11-03', '10:16', '19:00'), row('2026-11-04', '10:00', '18:30'), row('2026-11-07', '10:05', '14:00'), row('2026-11-14', '10:00', '14:00')];
   const days = monthDays({ ym: '2026-11', employee: emp, attendance: att, holidays: [], leaves: [], settings, today: '2026-12-01' });
-  assert.equal(days[1].status, 'half_day');
-  assert.equal(days[2].status, 'present');
-  assert.equal(days[0].status, 'week_off');            // 1 Nov 2026 is a Sunday
-  assert.equal(days[3].status, 'absent');
+  assert.equal(days[1].status, 'present');    // 10:15–18:45, inside the grace
+  assert.equal(days[2].status, 'half_day');   // 10:16 without a late mark on file
+  assert.equal(days[3].status, 'half_day');   // left at 6:30 pm
+  assert.equal(days[6].status, 'present');    // 7 Nov = 1st Saturday, 10–2 is a full day
+  assert.equal(days[13].status, 'half_day');  // 14 Nov = 2nd Saturday, normal hours apply
+  assert.equal(days[0].status, 'week_off');
+  assert.equal(days[4].status, 'absent');
+});
+
+ok('Example 4b: leave on the 1st/3rd Saturday counts half a day; full-day leave on a day worked is not used', () => {
+  const emp = { id: 'e9', joining_date: '2024-01-01', monthly_salary: 30000 };
+  const leaves = [{ employee_id: 'e9', from_date: '2026-11-21', to_date: '2026-11-21', paid: false, half_day: false, status: 'approved', days: 0.5 },
+    { employee_id: 'e9', from_date: '2026-11-09', to_date: '2026-11-13', paid: true, half_day: false, status: 'approved', days: 5 }];
+  const att = fixture('e9', '2026-11', { '2026-11-21': 'leave' }).filter((r) => !(r.work_date >= '2026-11-09' && r.work_date <= '2026-11-13' && r.work_date !== '2026-11-10'));
+  const slip = buildPayslip({ employee: emp, ym: '2026-11', attendance: att, leaves, holidays: [], settings, today: '2026-12-01' });
+  assert.equal(slip.lop_days, 0.5);                       // unpaid leave on a short Saturday
+  assert.equal(slip.summary.worked_on_leave, 1);          // came in on 10 Nov during leave
+  assert.equal(leaveSummary({ employee: { ...emp, opening_leave: 10 }, leaves, settings, holidays: [], attendance: att, today: '2026-11-30' }).taken, 4);
 });
 
 ok('Example 5: HR correction overrides the computed status', () => {
@@ -161,7 +173,7 @@ ok('accrual start: later of joining and go-live; joining month counts only on/be
 });
 
 ok('working days skip Sundays and holidays', () => {
-  assert.equal(workingDays('2026-12-01', '2026-12-31', settings, hol), 26);
+  assert.equal(workingDays('2026-12-01', '2026-12-31', settings, hol), 25);   // 1st and 3rd Saturdays count half
   assert.equal(workingDays('2026-12-21', '2026-12-27', settings, hol), 5);
 });
 
@@ -174,11 +186,12 @@ ok('apply / overlap / balance checks match the server', () => {
   };
   assert.equal(apply({ from_date: '2026-12-07', to_date: '2026-12-11', paid: true }).days, 5);
   assert.equal(apply({ from_date: '2026-12-21', to_date: '2026-12-27', paid: true }).days, 5);
-  assert.match(apply({ from_date: '2026-12-14', to_date: '2026-12-14', paid: true }).error, /0.5 paid leave day/);
-  assert.equal(apply({ from_date: '2026-12-14', to_date: '2026-12-14', paid: true, half_day: true }).days, 0.5);
+  const split = validateLeaveRequest({ req: { from_date: '2026-12-14', to_date: '2026-12-18', paid: true }, employee: A, leaves, settings, holidays: hol, today });
+  assert.deepEqual([split.paidDays, split.unpaidDays], [0, 5]);   // only 0.5 left: a full day can't be paid
+  assert.equal(apply({ from_date: '2026-12-15', to_date: '2026-12-15', paid: true, half_day: true }).days, 0.5);
   assert.match(apply({ from_date: '2026-12-10', to_date: '2026-12-15', paid: false }).error, /already have a pending/);
   assert.match(apply({ from_date: '2026-12-13', to_date: '2026-12-13', paid: false }).error, /holidays or week offs/);
-  assert.equal(apply({ from_date: '2026-12-15', to_date: '2026-12-16', paid: false }).days, 2);
+  assert.equal(apply({ from_date: '2026-12-16', to_date: '2026-12-17', paid: false }).days, 2);
   leaves[0].status = 'approved';   // HR approves the first
   leaves[1].status = 'cancelled';  // employee cancels the second
   const s = leaveSummary({ employee: A, leaves, settings, holidays: hol, today });

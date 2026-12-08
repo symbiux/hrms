@@ -13,8 +13,10 @@ export function lateMinutes(inTime, settings) {
  * Beyond that (or more than the buffer late) a reason is needed and HR decides.
  */
 export function lateCheck({ inTime, settings, attendance, employeeId, today }) {
-  const late = lateMinutes(inTime, settings);
-  if (!late) return { late: 0, needsReason: false, prior: 0 };
+  const after = lateMinutes(inTime, settings);
+  // Within the grace period (15 minutes by default) it isn't a late mark at all.
+  if (after <= Number(settings.grace_minutes ?? 15)) return { late: 0, needsReason: false, prior: 0 };
+  const late = after;
   const prior = attendance.filter((a) => a.employee_id === employeeId && Number(a.late_minutes) > 0 && a.work_date < today && monthOf(a.work_date) === monthOf(today)).length;
   return { late, prior, needsReason: late > Number(settings.late_buffer_minutes) || prior >= Number(settings.late_marks_allowed) };
 }

@@ -76,3 +76,9 @@ export function fmtHours(h) {
   const mins = Math.round(h * 60);
   return `${Math.floor(mins / 60)}h ${pad(mins % 60)}m`;
 }
+
+/** Minutes after midnight (IST) of a timestamp. */
+export function istMinutes(ts) {
+  const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: IST, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ts)).split(':').map(Number);
+  return (h % 24) * 60 + m;
+}
