@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, X, Inbox } from 'lucide-react';
+import { Check, X, Inbox, Paperclip } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useApp } from '../../components/AppContext.jsx';
 import { useAsync } from '../../components/hooks.js';
@@ -22,12 +22,30 @@ export default function LeaveApprovals() {
   const emps = useAsync(() => api.listEmployees(), []);
   const leaves = useAsync(() => api.listLeaves(), []);
   const late = useAsync(() => api.listAttendance({ from: addDays(todayIST(), -62), to: todayIST() }), []);
-  const latePending = (late.data || []).filter((a) => a.late_status === 'pending').sort((a, b) => a.work_date.localeCompare(b.work_date));
+  const latePending = (late.data || []).filter((a) => a.late_status === 'pending' || a.mode_status === 'pending').sort((a, b) => a.work_date.localeCompare(b.work_date));
+  const modes = useAsync(() => api.listWorkModes(), []);
+  const regs = useAsync(() => api.listRegularisations(), []);
+  const pcr = useAsync(() => api.listProfileChanges(), []);
+  const allAtt = useAsync(() => (tab === 'balances' ? api.listAttendance({ from: settings.go_live_date }) : Promise.resolve(null)), [tab]);
+  const regPending = (regs.data || []).filter((x) => x.status === 'pending');
+  const pcrPending = (pcr.data || []).filter((x) => x.status === 'pending');
+  const decideReg = async (x, ok) => {
+    setBusy(x.id);
+    try { await api.decideRegularisation(x.id, ok); toast.success(ok ? 'Attendance regularised' : 'Regularisation rejected', { detail: `${byId.get(x.employee_id)?.full_name} · ${fmtDate(x.work_date)}` }); regs.reload(); late.reload(); }
+    catch (e) { toast.error('Couldn’t update the request', { detail: friendlyError(e) }); } finally { setBusy(null); }
+  };
+  const decidePcr = async (x, ok) => {
+    setBusy(x.id);
+    try { await api.decideProfileChange(x.id, ok); toast.success(ok ? 'Profile updated' : 'Change rejected', { detail: `${byId.get(x.employee_id)?.full_name} has been notified.` }); pcr.reload(); emps.reload(); }
+    catch (e) { toast.error('Couldn’t update the request', { detail: friendlyError(e) }); } finally { setBusy(null); }
+  };
+  const openProof = async (path) => { try { window.open(await api.fileUrl('proofs', path), '_blank', 'noopener'); } catch (e) { toast.error('Couldn’t open the proof', { detail: friendlyError(e) }); } };
   const lateCount = (a) => (late.data || []).filter((x) => x.employee_id === a.employee_id && Number(x.late_minutes) > 0 && x.work_date.slice(0, 7) === a.work_date.slice(0, 7)).length;
   const decideLate = async (a, ok) => {
     setBusy(a.id);
     try {
-      await api.decideLate(a.id, ok);
+      if (a.late_status === 'pending') await api.decideLate(a.id, ok);
+      if (a.mode_status === 'pending') await api.decideMode(a.id, ok);
       toast.success(ok ? 'Marked present' : 'Marked absent', { detail: `${byId.get(a.employee_id)?.full_name} · late on ${fmtDate(a.work_date)}` });
       late.reload();
     } catch (e) { toast.error('Couldn’t update the late arrival', { detail: friendlyError(e) }); } finally { setBusy(null); }
@@ -36,8 +54,8 @@ export default function LeaveApprovals() {
   const byId = useMemo(() => new Map((emps.data || []).map((e) => [e.id, e])), [emps.data]);
   const balances = useMemo(() => {
     if (!emps.data || !leaves.data) return null;
-    return new Map(emps.data.map((e) => [e.id, leaveSummary({ employee: e, leaves: leaves.data, settings, holidays })]));
-  }, [emps.data, leaves.data, settings, holidays]);
+    return new Map(emps.data.map((e) => [e.id, leaveSummary({ employee: e, leaves: leaves.data, settings, holidays, attendance: allAtt.data || undefined })]));
+  }, [emps.data, leaves.data, settings, holidays, allAtt.data]);
   const waiting = leaves.data?.filter((l) => l.status === 'pending').sort((a, b) => a.from_date.localeCompare(b.from_date)) || [];
 
   const decide = async (l, ok) => {
@@ -52,8 +70,8 @@ export default function LeaveApprovals() {
   const loading = !emps.data || !leaves.data;
   return (
     <div>
-      <PageHeader title="Leave approvals" subtitle="Approve leave and late arrivals with one tap. The employee’s balance is shown with each request." />
-      <Segmented id="la-tab" value={tab} onChange={setTab} className="mb-4" options={[{ value: 'waiting', label: 'Waiting', badge: waiting.length || null }, { value: 'late', label: 'Late arrivals', badge: latePending.length || null }, { value: 'all', label: 'All' }, { value: 'balances', label: 'Balances' }]} />
+      <PageHeader title="Approvals" subtitle="Leave, late arrivals, work-from-elsewhere days, regularisation and profile changes — one tap each." />
+      <Segmented id="la-tab" value={tab} onChange={setTab} className="mb-4 max-w-full overflow-x-auto scrollbar-none" options={[{ value: 'waiting', label: 'Leave', badge: waiting.length || null }, { value: 'late', label: 'Late & work mode', badge: latePending.length || null }, { value: 'reg', label: 'Regularisation', badge: regPending.length || null }, { value: 'profile', label: 'Profile changes', badge: pcrPending.length || null }, { value: 'all', label: 'All leave' }, { value: 'balances', label: 'Balances' }]} />
       <ErrorNote error={emps.error || leaves.error} onRetry={leaves.reload} />
 
       {loading ? <div className="card p-5"><SkeletonRows rows={5} /></div> : tab === 'waiting' ? (
@@ -91,7 +109,47 @@ export default function LeaveApprovals() {
           <div className="card"><EmptyState icon={Inbox} title="No late arrivals to review">When someone is more than an hour late, or late more than {settings.late_marks_allowed ?? 3} times in a month, they give a reason and it appears here.</EmptyState></div>
         ) : (
           <div className="grid gap-3 md:grid-cols-2">
-            {latePending.map((a) => <LateCard key={a.id} row={a} employee={byId.get(a.employee_id)} monthCount={lateCount(a)} allowed={Number(settings.late_marks_allowed ?? 3)} busy={busy === a.id} onDecide={decideLate} />)}
+            {latePending.map((a) => <LateCard key={a.id} row={a} modes={modes.data || []} employee={byId.get(a.employee_id)} monthCount={lateCount(a)} allowed={Number(settings.late_marks_allowed ?? 3)} busy={busy === a.id} onDecide={decideLate} />)}
+          </div>
+        )
+      ) : tab === 'reg' ? (
+        !regs.data ? <div className="card p-5"><SkeletonRows rows={3} /></div> : regPending.length === 0 ? (
+          <div className="card"><EmptyState icon={Inbox} title="No regularisation requests">Employees who forgot to punch in or out ask here from My attendance → Regularise.</EmptyState></div>
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2">
+            {regPending.map((x) => { const e = byId.get(x.employee_id); return (
+              <article key={x.id} className="card p-5">
+                <div className="flex items-center gap-3"><Avatar name={e?.full_name} size={40} /><div className="min-w-0"><div className="font-semibold truncate">{e?.full_name}</div><div className="text-[13px] text-muted">{e?.designation}</div></div></div>
+                <div className="mt-3 font-display font-bold text-lg num">{fmtDate(x.work_date)} · {x.in_time.slice(0, 5)} – {x.out_time.slice(0, 5)}</div>
+                <p className="mt-1 text-[15px]">“{x.reason}”</p>
+                <div className="grid grid-cols-2 gap-2 mt-4">
+                  <button className="btn bg-present text-white hover:bg-present/90" disabled={busy === x.id} onClick={() => decideReg(x, true)}><Check className="w-4 h-4" />Approve</button>
+                  <button className="btn-danger" disabled={busy === x.id} onClick={() => decideReg(x, false)}><X className="w-4 h-4" />Reject</button>
+                </div>
+              </article>
+            ); })}
+          </div>
+        )
+      ) : tab === 'profile' ? (
+        !pcr.data ? <div className="card p-5"><SkeletonRows rows={3} /></div> : pcrPending.length === 0 ? (
+          <div className="card"><EmptyState icon={Inbox} title="No profile changes waiting">Employees request email, mobile or address changes from My profile.</EmptyState></div>
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2">
+            {pcrPending.map((x) => { const e = byId.get(x.employee_id); return (
+              <article key={x.id} className="card p-5">
+                <div className="flex items-center gap-3"><Avatar name={e?.full_name} size={40} /><div className="min-w-0"><div className="font-semibold truncate">{e?.full_name}</div><div className="text-[13px] text-muted">{e?.emp_code}</div></div></div>
+                <dl className="mt-3 space-y-2 text-[14px]">
+                  {Object.entries(x.changes).map(([k, v]) => (
+                    <div key={k} className="rounded-xl bg-surface-2 px-3 py-2"><dt className="text-muted capitalize">{k}</dt><dd><span className="line-through text-muted mr-2">{e?.[k] || '—'}</span><b>{v}</b></dd></div>
+                  ))}
+                </dl>
+                {x.proof_path && <button className="btn-ghost !min-h-[36px] text-sm mt-2 text-cobalt dark:text-cobalt-300" onClick={() => openProof(x.proof_path)}><Paperclip className="w-4 h-4" />View proof</button>}
+                <div className="grid grid-cols-2 gap-2 mt-3">
+                  <button className="btn bg-present text-white hover:bg-present/90" disabled={busy === x.id} onClick={() => decidePcr(x, true)}><Check className="w-4 h-4" />Approve</button>
+                  <button className="btn-danger" disabled={busy === x.id} onClick={() => decidePcr(x, false)}><X className="w-4 h-4" />Reject</button>
+                </div>
+              </article>
+            ); })}
           </div>
         )
       ) : tab === 'all' ? (

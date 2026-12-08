@@ -50,7 +50,7 @@ export default function Today() {
     const notIn = active.filter((e) => !todays.get(e.id)?.in_time && !leaveIds.has(e.id));
     const missed = att.data.filter((a) => a.work_date < today && a.in_time && !a.out_time && !a.override_status).map((a) => ({ a, e: emps.data.find((x) => x.id === a.employee_id) })).filter((x) => x.e).sort((x, y) => y.a.work_date.localeCompare(x.a.work_date));
     const pending = leaves.data.filter((l) => l.status === 'pending');
-    const latePending = att.data.filter((a) => a.late_status === 'pending');
+    const latePending = att.data.filter((a) => a.late_status === 'pending' || a.mode_status === 'pending');
     const mm = today.slice(5, 7);
     const bdays = active.filter((e) => e.dob?.slice(5, 7) === mm).sort((a, b) => a.dob.slice(5).localeCompare(b.dob.slice(5)));
     return { active, todays, onLeave, inNow, notIn, missed, pending, bdays, latePending };
@@ -61,7 +61,7 @@ export default function Today() {
   const empName = (id) => emps.data?.find((e) => e.id === id);
 
   const decideLate = async (a, ok) => {
-    try { await api.decideLate(a.id, ok); toast.success(ok ? 'Marked present' : 'Marked absent', { detail: `${empName(a.employee_id)?.full_name} · late on ${fmtDate(a.work_date)}` }); att.reload(); }
+    try { if (a.late_status === 'pending') await api.decideLate(a.id, ok); if (a.mode_status === 'pending') await api.decideMode(a.id, ok); toast.success(ok ? 'Marked present' : 'Marked absent', { detail: `${empName(a.employee_id)?.full_name} · late on ${fmtDate(a.work_date)}` }); att.reload(); }
     catch (e) { toast.error('Couldn’t update the late arrival', { detail: friendlyError(e) }); }
   };
   const lateCount = (a) => att.data.filter((x) => x.employee_id === a.employee_id && Number(x.late_minutes) > 0 && x.work_date.slice(0, 7) === a.work_date.slice(0, 7)).length;
@@ -113,7 +113,7 @@ export default function Today() {
                 )}
               </Panel>
               {d.latePending.length > 0 && (
-                <Panel title="Late arrivals to decide" count={d.latePending.length} tone="#C2410C" link={<Link to="/hr/leave" className="text-sm text-cobalt dark:text-cobalt-300 font-medium inline-flex items-center min-h-[44px]">All<ArrowUpRight className="w-4 h-4" /></Link>}>
+                <Panel title="Waiting for your decision" count={d.latePending.length} tone="#C2410C" link={<Link to="/hr/leave" className="text-sm text-cobalt dark:text-cobalt-300 font-medium inline-flex items-center min-h-[44px]">All<ArrowUpRight className="w-4 h-4" /></Link>}>
                   <div className="divide-y divide-line/60">{d.latePending.slice(0, 3).map((a) => <LateCard key={a.id} compact row={a} employee={empName(a.employee_id)} monthCount={lateCount(a)} allowed={Number(settings.late_marks_allowed ?? 3)} onDecide={decideLate} />)}</div>
                 </Panel>
               )}

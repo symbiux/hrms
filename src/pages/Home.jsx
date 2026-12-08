@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { BarChart, Bar, XAxis, ResponsiveContainer, Tooltip, AreaChart, Area, Cell } from 'recharts';
-import { LogIn, LogOut, CheckCircle2, CalendarHeart, Cake, ArrowUpRight, Plane, Navigation } from 'lucide-react';
+import { Bell, LogIn, LogOut, CheckCircle2, CalendarHeart, Cake, ArrowUpRight, Plane, Navigation } from 'lucide-react';
 import PunchDial from '../components/PunchDial.jsx';
 import Modal from '../components/Modal.jsx';
 import { Field } from '../components/ui.jsx';
@@ -12,7 +12,8 @@ import { useToast } from '../components/Toast.jsx';
 import { Donut, CountUp, SegmentBar, Skeleton, ErrorNote, Avatar } from '../components/ui.jsx';
 import { api, friendlyError, IS_DEMO } from '../data/api.js';
 import { todayIST, monthOf, addMonths, monthStart, monthEnd, monthShort, fmtTime, fmtDate, addDays, dow, hoursBetween, DAY_SHORT, dayName } from '../lib/dates.js';
-import { monthDays, attendancePercent, summarize } from '../lib/attendance.js';
+import { monthDays, attendancePercent, summarize, officeHours, isShortSaturday } from '../lib/attendance.js';
+import { lateCheck } from '../lib/late.js';
 import { nearestOffice, fmtDistance } from '../lib/geo.js';
 
 function greeting() {
@@ -38,46 +39,65 @@ function LocationPill({ geo, near }) {
   );
 }
 
-function PunchHero({ me, settings, offices, today, row, onPunched }) {
+function PunchHero({ me, settings, offices, today, row, attendance, onPunched }) {
   const toast = useToast();
   const geo = useGeolocation(true);
   const near = geo.status === 'ok' ? nearestOffice(geo.lat, geo.lng, geo.accuracy, offices) : null;
+  const modes = useAsync(() => api.listWorkModes(), []);
   const [busy, setBusy] = useState(false);
   const [pulse, setPulse] = useState(0);
-  const [lateAsk, setLateAsk] = useState(null);   // { message } when a late reason is needed
+  const [sheet, setSheet] = useState(false);
+  const [choice, setChoice] = useState('office');   // 'office' | mode id
+  const [note, setNote] = useState('');
   const [lateReason, setLateReason] = useState('');
-  const [lateErr, setLateErr] = useState('');
+  const [err, setErr] = useState('');
+  const [needReason, setNeedReason] = useState(false);
   const state = !row?.in_time ? 'in' : !row?.out_time ? 'out' : 'done';
+  const activeModes = (modes.data || []).filter((m) => m.active !== false);
 
-  const punch = async (reason) => {
+  const openSheet = () => {
+    const lc = lateCheck({ inTime: new Date().toISOString(), settings, attendance: attendance || [], employeeId: me.id, today });
+    setNeedReason(lc.needsReason);
+    setChoice(near?.inside || !activeModes.length ? 'office' : 'office');
+    setErr(''); setSheet(true);
+  };
+
+  const punch = async (opts = {}) => {
     vibrate(10);
-    setBusy(true);
+    setBusy(true); setErr('');
     try {
-      let pos;
-      try { pos = await getFreshPosition(geo); } catch (e) { if (!IS_DEMO) throw e; pos = { lat: null, lng: null, accuracy: 0 }; }
-      const r = await api.punch({ ...pos, lateReason: reason });
+      let pos = { lat: null, lng: null, accuracy: 0 };
+      if (!opts.modeId || state === 'out') {
+        try { pos = await getFreshPosition(geo); } catch (e) { if (!IS_DEMO && !opts.modeId && !row?.work_mode_id) throw e; }
+      }
+      const r = await api.punch({ ...pos, ...opts });
       setPulse((p) => p + 1);
       vibrate([25, 50, 25]);
-      setLateAsk(null); setLateReason('');
-      const where = r.simulated ? `Demo: location simulated at ${r.office}` : `${r.office} · ${fmtDistance(r.distance_m)} away`;
-      const lateNote = r.action === 'in' && r.late_minutes > 0 ? (r.late_status === 'pending' ? ' · Late — sent to HR for approval' : ' · Late mark recorded') : '';
-      toast.success(`Punched ${r.action} at ${fmtTime(r.time)}`, { detail: where + lateNote });
+      setSheet(false); setNote(''); setLateReason('');
+      const where = r.simulated ? `Demo: location simulated at ${r.office}` : r.distance_m != null ? `${r.office} · ${fmtDistance(r.distance_m)} away` : r.office || '';
+      const extra = r.action === 'in' && (r.late_status === 'pending' || r.mode_status === 'pending') ? ' · sent to HR for approval' : r.action === 'in' && r.late_minutes > 0 ? ' · late mark recorded' : '';
+      toast.success(`Punched ${r.action} at ${fmtTime(r.time)}`, { detail: where + extra });
       onPunched();
     } catch (e) {
-      const msg = e?.message || '';
-      if (/^LATE_REASON_REQUIRED:/.test(msg)) { setLateAsk({ message: friendlyError(e) }); setLateErr(''); return; }
       vibrate(120);
-      if (lateAsk) setLateErr(friendlyError(e));
+      if (/^LATE_REASON_REQUIRED:/.test(e?.message || '')) { setNeedReason(true); setSheet(true); setErr(friendlyError(e)); }
+      else if (sheet) setErr(friendlyError(e));
       else toast.error(state === 'out' ? 'Couldn’t punch out' : 'Couldn’t punch in', { detail: friendlyError(e) });
     } finally { setBusy(false); }
   };
-  const submitLate = (e) => {
+  const submitSheet = (e) => {
     e.preventDefault();
-    if (lateReason.trim().length < 3) { setLateErr('Write a short reason, e.g. “Train delayed at Dadar”.'); return; }
-    punch(lateReason.trim());
+    if (needReason && lateReason.trim().length < 3) { setErr('Write a short reason for coming late, e.g. “Train delayed at Dadar”.'); return; }
+    punch({ modeId: choice === 'office' ? null : choice, note: note.trim(), lateReason: lateReason.trim() });
   };
 
-  const officeName = offices.find((o) => o.id === row?.in_office_id)?.name;
+  const placeName = row?.work_mode_id ? (modes.data || []).find((m) => m.id === row.work_mode_id)?.name : offices.find((o) => o.id === row?.in_office_id)?.name;
+  const option = (key, title, sub, ok) => (
+    <label key={key} className={`flex items-center gap-3 rounded-2xl border px-4 py-3 min-h-[60px] cursor-pointer transition-colors ${choice === key ? 'border-cobalt bg-cobalt-50 dark:bg-cobalt/15' : 'border-line hover:bg-surface-2'}`}>
+      <input type="radio" name="punch-where" className="w-5 h-5 accent-cobalt" checked={choice === key} onChange={() => setChoice(key)} />
+      <span className="flex-1 min-w-0"><span className="block font-medium">{title}</span>{sub && <span className={`block text-[13px] ${ok === false ? 'text-[#B45309]' : 'text-muted'}`}>{sub}</span>}</span>
+    </label>
+  );
   return (
     <section className="relative overflow-hidden rounded-3xl bg-navy text-white shadow-hero">
       <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(120% 80% at 50% 0%, rgba(47,95,227,0.22), transparent 60%)' }} />
@@ -89,39 +109,49 @@ function PunchHero({ me, settings, offices, today, row, onPunched }) {
           </div>
           <LocationPill geo={geo} near={near} />
         </div>
-        <div className="py-5 sm:py-6"><PunchDial inTime={row?.in_time} outTime={row?.out_time} fullDayHours={Number(settings.full_day_hours)} halfDayHours={Number(settings.half_day_hours)} pulse={pulse} /></div>
+        <div className="py-5 sm:py-6"><PunchDial inTime={row?.in_time} outTime={row?.out_time} fullDayHours={officeHours(settings, today)} halfDayHours={officeHours(settings, today) / 2} pulse={pulse} /></div>
         <div className="flex flex-col items-center gap-3">
           {state !== 'done' ? (
-            <motion.button whileTap={{ scale: 0.97 }} onClick={() => punch()} disabled={busy}
+            <motion.button whileTap={{ scale: 0.97 }} onClick={() => (state === 'in' ? openSheet() : punch())} disabled={busy}
               className={`btn !min-h-[54px] w-full max-w-xs !rounded-2xl text-[16px] font-semibold ${state === 'in' ? 'bg-cobalt hover:bg-cobalt-500 text-white shadow-[0_10px_30px_-8px_rgba(29,78,216,0.8)]' : 'bg-white text-navy hover:bg-white/90'}`}>
               {state === 'in' ? <LogIn className="w-5 h-5" /> : <LogOut className="w-5 h-5" />}
-              {busy ? 'Checking your location…' : state === 'in' ? 'Punch in' : 'Punch out'}
+              {busy && !sheet ? 'Checking your location…' : state === 'in' ? 'Punch in' : 'Punch out'}
             </motion.button>
           ) : (
             <div className="flex items-center gap-2 text-[#7FE0B5] font-medium min-h-[54px]"><CheckCircle2 className="w-5 h-5" />See you tomorrow, {me.full_name.split(' ')[0]}</div>
           )}
           <p className="text-white/60 text-[14px] text-center min-h-[20px]">
             {row?.in_time
-              ? <>In at <b className="text-white font-semibold num">{fmtTime(row.in_time)}</b>{row.out_time && <> · out at <b className="text-white font-semibold num">{fmtTime(row.out_time)}</b></>}{officeName && <> · {officeName}</>}</>
+              ? <>In at <b className="text-white font-semibold num">{fmtTime(row.in_time)}</b>{row.out_time && <> · out at <b className="text-white font-semibold num">{fmtTime(row.out_time)}</b></>}{placeName && <> · {placeName}</>}</>
               : near?.inside ? <>You’re at {near.office.name} ({fmtDistance(near.distance)} away)</>
-              : near ? <>Move within {near.office.radius_m} m of {near.office.name} to punch in</>
+              : near ? <>Not at an office? Choose a client visit or work from home when you punch in.</>
               : <><Navigation className="inline w-3.5 h-3.5 -mt-0.5" /> Location is checked when you punch</>}
           </p>
         </div>
       </div>
-      <Modal open={!!lateAsk} onClose={() => setLateAsk(null)} title="You’re late today" subtitle={lateAsk?.message}
-        footer={<><button type="button" className="btn-ghost" onClick={() => setLateAsk(null)}>Cancel</button><button form="late-form" className="btn-primary" disabled={busy}>{busy ? 'Punching in…' : 'Punch in with reason'}</button></>}>
-        <form id="late-form" onSubmit={submitLate} className="pb-2">
-          <Field label="Reason for coming late" htmlFor="late-reason" error={lateErr} hint="HR will decide whether today counts as present.">
-            <textarea id="late-reason" className="input py-2.5 min-h-[88px]" value={lateReason} onChange={(e) => setLateReason(e.target.value)} placeholder="e.g. Train delayed at Dadar" />
-          </Field>
+      <Modal open={sheet} onClose={() => setSheet(false)} title="Where are you working today?" subtitle={`Office hours ${isShortSaturday(today, settings) ? '10:00 am – 2:00 pm (short Saturday)' : '10:00 am – 7:00 pm'}`}
+        footer={<><button type="button" className="btn-ghost" onClick={() => setSheet(false)}>Cancel</button><button form="punch-form" className="btn-primary min-w-[150px]" disabled={busy}><LogIn className="w-4 h-4" />{busy ? 'Punching in…' : 'Punch in'}</button></>}>
+        <form id="punch-form" onSubmit={submitSheet} className="space-y-3 pb-2">
+          {offices.filter((o) => o.active !== false).length > 0 && option('office', near ? near.office.name : 'Office', near ? (near.inside ? `You’re here · ${fmtDistance(near.distance)} away` : `${fmtDistance(near.distance)} away — move within ${near.office.radius_m} m to punch in here`) : 'Your location is checked when you punch in', near ? near.inside : undefined)}
+          {activeModes.map((m) => option(m.id, m.name, m.needs_approval ? 'HR approves this day' : 'No location check'))}
+          {choice !== 'office' && (
+            <Field label="Details" htmlFor="punch-note" hint="e.g. the company you’re visiting">
+              <input id="punch-note" className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Visiting ABC Pvt Ltd, Baner" />
+            </Field>
+          )}
+          {needReason && (
+            <Field label="Reason for coming late" htmlFor="late-reason" hint="HR will decide whether today counts as present.">
+              <textarea id="late-reason" className="input py-2.5 min-h-[76px]" value={lateReason} onChange={(e) => setLateReason(e.target.value)} placeholder="e.g. Train delayed at Dadar" />
+            </Field>
+          )}
+          {err && <p className="err" role="alert">{err}</p>}
         </form>
       </Modal>
     </section>
   );
 }
 
-const tip = { contentStyle: { background: 'rgb(var(--surface))', border: '1px solid rgb(var(--line))', borderRadius: 12, fontSize: 13, color: 'rgb(var(--ink))' }, cursor: { fill: 'rgb(var(--line) / 0.4)' } };
+const tip = { contentStyle: { background: '#15233F', border: 'none', borderRadius: 12, fontSize: 13, color: '#fff', boxShadow: '0 12px 32px -12px rgb(0 0 0 / 0.5)' }, labelStyle: { color: '#fff', fontWeight: 600 }, itemStyle: { color: '#fff' }, cursor: { fill: 'rgb(var(--line) / 0.4)' } };
 
 export default function Home() {
   const { me, settings, offices, holidays } = useApp();
@@ -132,6 +162,8 @@ export default function Home() {
   const leaves = useAsync(() => api.listLeaves({ employeeId: me.id }), [me.id]);
   const bal = useAsync(() => api.leaveBalance(me.id), [me.id]);
   const bdays = useAsync(() => api.teamBirthdays(), []);
+  const notes = useAsync(() => api.listNotifications(), []);
+  const unread = (notes.data || []).filter((n) => !n.read_at);
 
   const todayRow = att.data?.find((a) => a.work_date === today);
 
@@ -168,10 +200,17 @@ export default function Home() {
         <p className="text-muted mt-1 text-[15px]">{me.designation}{me.department ? ` · ${me.department}` : ''}</p>
       </div>
       <ErrorNote error={att.error || leaves.error} onRetry={() => { att.reload(); leaves.reload(); }} />
+      {unread.length > 0 && (
+        <section className="card p-4 sm:p-5 mb-4 border-cobalt/30" aria-live="polite">
+          <div className="flex items-center justify-between gap-3 mb-2"><h2 className="section-title flex items-center gap-2"><Bell className="w-[18px] h-[18px] text-cobalt" />Updates from HR</h2>
+            <button className="btn-ghost !min-h-[36px] text-sm" onClick={async () => { await api.markNotificationsRead(unread.map((n) => n.id)); notes.reload(); }}>Mark as read</button></div>
+          <ul className="space-y-2">{unread.slice(0, 4).map((n) => <li key={n.id} className="rounded-xl bg-surface-2 px-3.5 py-2.5"><div className="font-medium">{n.title}</div>{n.body && <div className="text-[14px] text-muted">{n.body}</div>}</li>)}</ul>
+        </section>
+      )}
 
       <div className="grid gap-4 lg:gap-5 lg:grid-cols-12">
         <div className="lg:col-span-7 lg:row-span-2">
-          {att.loading && !att.data ? <Skeleton className="h-[560px] !rounded-3xl" /> : <PunchHero me={me} settings={settings} offices={offices} today={today} row={todayRow} onPunched={att.reload} />}
+          {att.loading && !att.data ? <Skeleton className="h-[560px] !rounded-3xl" /> : <PunchHero me={me} settings={settings} offices={offices} today={today} row={todayRow} attendance={att.data} onPunched={att.reload} />}
         </div>
 
         {/* This month */}
@@ -226,7 +265,7 @@ export default function Home() {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={stats.per.map((p) => ({ name: p.label, pct: p.pct ?? 0, cur: p.m === thisMonth }))} margin={{ top: 18, right: 8, left: 8, bottom: 0 }}>
                   <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: 'rgb(var(--muted))', fontSize: 12 }} />
-                  <Tooltip {...tip} formatter={(v) => [`${v}%`, 'Attendance']} />
+                  <Tooltip {...tip} formatter={(v) => [`${v}%`, 'Present']} />
                   <Bar dataKey="pct" radius={[8, 8, 4, 4]} maxBarSize={44} label={{ position: 'top', fill: 'rgb(var(--muted))', fontSize: 12, formatter: (v) => (v ? `${v}%` : '') }} animationDuration={900}>
                     {stats.per.map((p) => <Cell key={p.m} fill={p.m === thisMonth ? '#8FB0F7' : '#1D4ED8'} />)}
                   </Bar>

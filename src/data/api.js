@@ -97,7 +97,41 @@ function liveApi() {
     async listAttendance({ from, to, employeeId } = {}) {
       return all(() => { let q = sb.from('attendance').select('*').order('work_date'); if (from) q = q.gte('work_date', from); if (to) q = q.lte('work_date', to); if (employeeId) q = q.eq('employee_id', employeeId); return q; });
     },
-    async punch({ lat, lng, accuracy, lateReason }) { return unwrap(await sb.rpc('punch', { p_lat: lat, p_lng: lng, p_accuracy: accuracy, p_late_reason: lateReason || null })); },
+    async punch({ lat, lng, accuracy, lateReason, modeId, note }) { return unwrap(await sb.rpc('punch', { p_lat: lat ?? null, p_lng: lng ?? null, p_accuracy: accuracy ?? 0, p_late_reason: lateReason || null, p_mode_id: modeId || null, p_note: note || null })); },
+    async decideMode(id, approve) { return unwrap(await sb.rpc('decide_mode', { p_id: id, p_approve: approve })); },
+    async listWorkModes() { return unwrap(await sb.from('work_modes').select('*').order('id')); },
+    async saveWorkMode(m) { const row = { name: m.name.trim(), needs_approval: !!m.needs_approval, active: m.active !== false }; return unwrap(m.id ? await sb.from('work_modes').update(row).eq('id', m.id).select().single() : await sb.from('work_modes').insert(row).select().single()); },
+    async deleteWorkMode(id) { unwrap(await sb.from('work_modes').delete().eq('id', id)); },
+    async listRegularisations({ employeeId } = {}) { let q = sb.from('regularisations').select('*').order('work_date', { ascending: false }); if (employeeId) q = q.eq('employee_id', employeeId); return unwrap(await q); },
+    async requestRegularisation(r) { return unwrap(await sb.rpc('request_regularisation', { p_date: r.work_date, p_in: r.in_time, p_out: r.out_time, p_reason: r.reason })); },
+    async cancelRegularisation(id) { unwrap(await sb.from('regularisations').update({ status: 'cancelled' }).eq('id', id).eq('status', 'pending')); },
+    async decideRegularisation(id, approve) { return unwrap(await sb.rpc('decide_regularisation', { p_id: id, p_approve: approve })); },
+    async listProfileChanges({ employeeId } = {}) { let q = sb.from('profile_change_requests').select('*').order('created_at', { ascending: false }); if (employeeId) q = q.eq('employee_id', employeeId); return unwrap(await q); },
+    async requestProfileChange(changes, proof, employeeId) {
+      let path = null;
+      if (proof) { path = `${employeeId}/${Date.now()}-${proof.name.replace(/[^\w.-]+/g, '_')}`; unwrap(await sb.storage.from('proofs').upload(path, proof, { contentType: proof.type || undefined })); }
+      return unwrap(await sb.rpc('request_profile_change', { p_changes: changes, p_proof: path }));
+    },
+    async decideProfileChange(id, approve, note) { return unwrap(await sb.rpc('decide_profile_change', { p_id: id, p_approve: approve, p_note: note || null })); },
+    async fileUrl(bucket, path) { return unwrap(await sb.storage.from(bucket).createSignedUrl(path, 300, { download: true })).signedUrl; },
+    async listNotifications() { return unwrap(await sb.from('notifications').select('*').order('created_at', { ascending: false }).limit(30)); },
+    async markNotificationsRead(ids) { if (ids.length) unwrap(await sb.from('notifications').update({ read_at: new Date().toISOString() }).in('id', ids)); },
+    async listCompanyDocs() { return unwrap(await sb.from('company_documents').select('*').order('category').order('title')); },
+    async uploadCompanyDoc({ file, title, category, onboarding }) {
+      const path = `${Date.now()}-${file.name.replace(/[^\w.-]+/g, '_')}`;
+      unwrap(await sb.storage.from('company-docs').upload(path, file, { contentType: file.type || undefined }));
+      return unwrap(await sb.from('company_documents').insert({ title, category, file_path: path, file_name: file.name, size_bytes: file.size, onboarding: !!onboarding }).select().single());
+    },
+    async updateCompanyDoc(d) { return unwrap(await sb.from('company_documents').update({ title: d.title, category: d.category, onboarding: !!d.onboarding }).eq('id', d.id).select().single()); },
+    async deleteCompanyDoc(d) { await sb.storage.from('company-docs').remove([d.file_path]); unwrap(await sb.from('company_documents').delete().eq('id', d.id)); },
+    async queueEmail(payload) { const { data: { user } } = await sb.auth.getUser(); return unwrap(await sb.from('outbox').insert({ kind: 'email', payload, created_by: user?.id }).select().single()); },
+    async queuePayslips(payload) { const { data: { user } } = await sb.auth.getUser(); return unwrap(await sb.from('outbox').insert({ kind: 'payslips', payload, created_by: user?.id }).select().single()); },
+    async listOutbox() { return unwrap(await sb.from('outbox').select('id, kind, payload, status, error, created_at, sent_at').order('created_at', { ascending: false }).limit(20)); },
+    async importAttendance({ attendance, leaves }) {
+      for (let i = 0; i < attendance.length; i += 500) unwrap(await sb.from('attendance').upsert(attendance.slice(i, i + 500), { onConflict: 'employee_id,work_date' }));
+      for (let i = 0; i < leaves.length; i += 500) unwrap(await sb.from('leave_requests').insert(leaves.slice(i, i + 500)));
+      return { attendance: attendance.length, leaves: leaves.length };
+    },
     async decideLate(id, approve) { return unwrap(await sb.rpc('decide_late', { p_id: id, p_approve: approve })); },
     async correctAttendance({ employee_id, work_date, status, reason, by }) {
       const row = { employee_id, work_date, override_status: status || null, override_reason: status ? reason : null, override_by: status ? by : null, override_at: status ? new Date().toISOString() : null };
@@ -196,36 +230,115 @@ function demoApi() {
       await wait();
       return clone(db.attendance.filter((a) => (isHr() || a.employee_id === uid()) && (!from || a.work_date >= from) && (!to || a.work_date <= to) && (!employeeId || a.employee_id === employeeId)));
     },
-    async punch({ lat, lng, accuracy, lateReason }) {
+    async punch({ lat, lng, accuracy, lateReason, modeId, note }) {
       await wait(500);
       const emp = me(); const today = todayIST();
       const existing = db.attendance.find((a) => a.employee_id === emp.id && a.work_date === today);
+      const mode = !existing?.in_time && modeId ? (db.workModes || []).find((m) => m.id === modeId) : null;
       let late = { late: 0, needsReason: false };
       if (!existing?.in_time) {
         late = lateCheck({ inTime: new Date().toISOString(), settings: db.settings, attendance: db.attendance, employeeId: emp.id, today });
         if (late.needsReason && (lateReason || '').trim().length < 3) throw new DemoError(`LATE_REASON_REQUIRED: You are ${late.late} min late today. Add a reason — HR will review it.`);
       }
       const lateFields = late.late ? { late_minutes: late.late, late_reason: lateReason?.trim() || null, late_status: late.needsReason ? 'pending' : null } : { late_minutes: 0 };
+      const modeFields = mode ? { work_mode_id: mode.id, work_note: note || null, mode_status: mode.needs_approval ? 'pending' : null } : {};
+      const usesMode = mode || existing?.work_mode_id;
       let near = lat != null ? nearestOffice(lat, lng, accuracy, db.offices) : null;
       let simulated = false;
-      if (!near?.inside) { // Demo: pretend you're at the office so every screen can be tried from anywhere.
+      if (usesMode) near = { office: { id: null, name: (mode || (db.workModes || []).find((m) => m.id === existing.work_mode_id))?.name }, distance: null, inside: true };
+      else if (!near?.inside) { // Demo: pretend you're at the office so every screen can be tried from anywhere.
         const o = db.offices[0]; near = { office: o, distance: 24, inside: true }; simulated = true; lat = o.lat; lng = o.lng;
       }
       let row = db.attendance.find((a) => a.employee_id === emp.id && a.work_date === today);
       const now = new Date().toISOString();
       let action;
-      if (!row) { row = { id: ++db.seq, employee_id: emp.id, work_date: today, in_time: now, in_lat: lat, in_lng: lng, in_accuracy_m: accuracy, in_distance_m: near.distance, in_office_id: near.office.id, out_time: null, ...lateFields }; db.attendance.push(row); action = 'in'; }
-      else if (!row.in_time) { Object.assign(row, { in_time: now, in_lat: lat, in_lng: lng, in_distance_m: near.distance, in_office_id: near.office.id, ...lateFields }); action = 'in'; }
+      if (!row) { row = { id: ++db.seq, employee_id: emp.id, work_date: today, in_time: now, in_lat: lat, in_lng: lng, in_accuracy_m: accuracy, in_distance_m: near.distance, in_office_id: near.office.id, out_time: null, ...lateFields, ...modeFields }; db.attendance.push(row); action = 'in'; }
+      else if (!row.in_time) { Object.assign(row, { in_time: now, in_lat: lat, in_lng: lng, in_distance_m: near.distance, in_office_id: near.office.id, ...lateFields, ...modeFields }); action = 'in'; }
       else if (!row.out_time) { Object.assign(row, { out_time: now, out_lat: lat, out_lng: lng, out_distance_m: near.distance, out_office_id: near.office.id }); action = 'out'; }
       else throw new DemoError('You have already punched out today. See you tomorrow!');
       save();
-      return { action, time: now, office: near.office.name, distance_m: near.distance, simulated, late_minutes: row.late_minutes, late_status: row.late_status, row: clone(row) };
+      return { action, time: now, office: near.office.name, distance_m: near.distance, simulated, late_minutes: row.late_minutes, late_status: row.late_status, mode_status: row.mode_status, row: clone(row) };
     },
     async decideLate(id, approve) {
       requireHr(); await wait();
       const a = db.attendance.find((x) => x.id === id && x.late_status === 'pending');
       if (!a) throw new DemoError('That late arrival has already been decided.');
       a.late_status = approve ? 'approved' : 'rejected'; save(); return clone(a);
+    },
+    async decideMode(id, approve) {
+      requireHr(); await wait();
+      const a = db.attendance.find((x) => x.id === id && x.mode_status === 'pending');
+      if (!a) throw new DemoError('That day has already been decided.');
+      a.mode_status = approve ? 'approved' : 'rejected'; save(); return clone(a);
+    },
+    async listWorkModes() { await wait(80); return clone(db.workModes || []); },
+    async saveWorkMode(m) { requireHr(); await wait(); db.workModes = db.workModes || []; if (m.id) db.workModes = db.workModes.map((x) => (x.id === m.id ? { ...x, ...m } : x)); else db.workModes.push({ ...m, id: ++db.seq, active: m.active !== false }); save(); return m; },
+    async deleteWorkMode(id) { requireHr(); await wait(); db.workModes = (db.workModes || []).filter((m) => m.id !== id); save(); },
+    async listRegularisations({ employeeId } = {}) { await wait(); return clone((db.regs || []).filter((x) => (isHr() || x.employee_id === uid()) && (!employeeId || x.employee_id === employeeId)).sort((a, b) => b.work_date.localeCompare(a.work_date))); },
+    async requestRegularisation(r) {
+      await wait();
+      if (r.work_date > todayIST()) throw new DemoError('You can only regularise today or earlier days.');
+      if (!(r.out_time > r.in_time)) throw new DemoError('The out time must be after the in time.');
+      if ((r.reason || '').trim().length < 3) throw new DemoError('Add a reason so HR can approve it.');
+      db.regs = db.regs || [];
+      if (db.regs.some((x) => x.employee_id === uid() && x.work_date === r.work_date && x.status === 'pending')) throw new DemoError('You already have a request waiting for this date.');
+      const row = { ...r, id: ++db.seq, employee_id: uid(), status: 'pending', created_at: new Date().toISOString() }; db.regs.push(row); save(); return clone(row);
+    },
+    async cancelRegularisation(id) { await wait(); const x = (db.regs || []).find((y) => y.id === id && y.employee_id === uid() && y.status === 'pending'); if (x) x.status = 'cancelled'; save(); },
+    async decideRegularisation(id, approve) {
+      requireHr(); await wait();
+      const x = (db.regs || []).find((y) => y.id === id && y.status === 'pending');
+      if (!x) throw new DemoError('That request is no longer waiting.');
+      x.status = approve ? 'approved' : 'rejected';
+      if (approve) {
+        const at = (t) => new Date(`${x.work_date}T${t}:00+05:30`).toISOString();
+        let row = db.attendance.find((a) => a.employee_id === x.employee_id && a.work_date === x.work_date);
+        if (!row) { row = { id: ++db.seq, employee_id: x.employee_id, work_date: x.work_date }; db.attendance.push(row); }
+        Object.assign(row, { in_time: row.in_time || at(x.in_time), out_time: at(x.out_time), regularised: true });
+      }
+      db.notes = [...(db.notes || []), { id: ++db.seq, employee_id: x.employee_id, title: approve ? 'Attendance regularised' : 'Regularisation not approved', body: `${x.work_date} · ${x.in_time} – ${x.out_time}`, created_at: new Date().toISOString() }];
+      save(); return clone(x);
+    },
+    async listProfileChanges({ employeeId } = {}) { await wait(); return clone((db.pcr || []).filter((x) => (isHr() || x.employee_id === uid()) && (!employeeId || x.employee_id === employeeId))); },
+    async requestProfileChange(changes, proof) {
+      await wait();
+      const clean = Object.fromEntries(Object.entries(changes).filter(([k, v]) => ['email', 'mobile', 'address'].includes(k) && String(v || '').trim()));
+      if (!Object.keys(clean).length) throw new DemoError('Enter at least one change.');
+      if (clean.mobile && !/^\d{10}$/.test(clean.mobile)) throw new DemoError('Mobile must be 10 digits.');
+      db.pcr = db.pcr || [];
+      if (db.pcr.some((x) => x.employee_id === uid() && x.status === 'pending')) throw new DemoError('You already have a change waiting for HR.');
+      const row = { id: ++db.seq, employee_id: uid(), changes: clean, proof_path: proof ? `demo/${proof.name}` : null, status: 'pending', created_at: new Date().toISOString() };
+      db.pcr.push(row); save(); return clone(row);
+    },
+    async decideProfileChange(id, approve, note) {
+      requireHr(); await wait();
+      const x = (db.pcr || []).find((y) => y.id === id && y.status === 'pending');
+      if (!x) throw new DemoError('That request is no longer waiting.');
+      x.status = approve ? 'approved' : 'rejected'; x.hr_note = note || null;
+      if (approve) { const e = db.employees.find((y) => y.id === x.employee_id); Object.assign(e, { ...(x.changes.email ? { email: x.changes.email.toLowerCase() } : {}), ...(x.changes.mobile ? { mobile: x.changes.mobile } : {}), ...(x.changes.address ? { address: x.changes.address } : {}) }); }
+      db.notes = [...(db.notes || []), { id: ++db.seq, employee_id: x.employee_id, title: approve ? 'Your profile has been updated' : 'Profile change not approved', body: note || (approve ? 'HR approved your change.' : 'Contact HR for details.'), created_at: new Date().toISOString() }];
+      save(); return clone(x);
+    },
+    async fileUrl(bucket, path) { const d = (db.companyDocs || []).find((x) => x.file_path === path); return d?.data_url || 'data:text/plain,Demo%20file'; },
+    async listNotifications() { await wait(80); return clone((db.notes || []).filter((n) => n.employee_id === uid()).sort((a, b) => b.created_at.localeCompare(a.created_at))); },
+    async markNotificationsRead(ids) { (db.notes || []).forEach((n) => { if (ids.includes(n.id)) n.read_at = new Date().toISOString(); }); save(); },
+    async listCompanyDocs() { await wait(); return clone((db.companyDocs || []).map(({ data_url: _d, ...d }) => d)); },
+    async uploadCompanyDoc({ file, title, category, onboarding }) {
+      requireHr(); await wait();
+      const data_url = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(file); });
+      const row = { id: ++db.seq, title, category, onboarding: !!onboarding, file_path: `demo-${db.seq}-${file.name}`, file_name: file.name, size_bytes: file.size, data_url, created_at: new Date().toISOString() };
+      db.companyDocs = [...(db.companyDocs || []), row]; save(); return row;
+    },
+    async updateCompanyDoc(d) { requireHr(); await wait(); db.companyDocs = (db.companyDocs || []).map((x) => (x.id === d.id ? { ...x, title: d.title, category: d.category, onboarding: !!d.onboarding } : x)); save(); },
+    async deleteCompanyDoc(d) { requireHr(); await wait(); db.companyDocs = (db.companyDocs || []).filter((x) => x.id !== d.id); save(); },
+    async queueEmail(payload) { requireHr(); await wait(); const row = { id: ++db.seq, kind: 'email', payload, status: 'queued', created_at: new Date().toISOString() }; db.outbox = [row, ...(db.outbox || [])]; save(); return row; },
+    async queuePayslips(payload) { requireHr(); await wait(); const row = { id: ++db.seq, kind: 'payslips', payload, status: 'queued', created_at: new Date().toISOString() }; db.outbox = [row, ...(db.outbox || [])]; save(); return row; },
+    async listOutbox() { await wait(80); return clone(db.outbox || []); },
+    async importAttendance({ attendance, leaves }) {
+      requireHr(); await wait(400);
+      for (const a of attendance) { const i = db.attendance.findIndex((x) => x.employee_id === a.employee_id && x.work_date === a.work_date); if (i >= 0) db.attendance[i] = { ...db.attendance[i], ...a }; else db.attendance.push({ ...a, id: ++db.seq }); }
+      for (const l of leaves) db.leaves.push({ ...l, id: ++db.seq, created_at: new Date().toISOString() });
+      save(); return { attendance: attendance.length, leaves: leaves.length };
     },
     async correctAttendance({ employee_id, work_date, status, reason }) {
       requireHr(); await wait();
@@ -242,10 +355,12 @@ function demoApi() {
     async applyLeave(req) {
       await wait(400);
       const emp = me();
-      const v = validateLeaveRequest({ req: { ...req, employee_id: emp.id }, employee: emp, leaves: db.leaves, settings: db.settings, holidays: db.holidays });
+      const v = validateLeaveRequest({ req: { ...req, employee_id: emp.id }, employee: emp, leaves: db.leaves, settings: db.settings, holidays: db.holidays, attendance: db.attendance });
       if (!v.ok) throw new DemoError(v.error);
-      const row = { id: ++db.seq, employee_id: emp.id, from_date: req.from_date, to_date: req.to_date, half_day: !!req.half_day, paid: !!req.paid, days: v.days, reason: req.reason || '', status: 'pending', created_at: new Date().toISOString() };
-      db.leaves.push(row); save(); return clone(row);
+      const mk = (from, to, paid, days, reason) => db.leaves.push({ id: ++db.seq, employee_id: emp.id, from_date: from, to_date: to, half_day: !!req.half_day, paid, days, reason, status: 'pending', created_at: new Date().toISOString() });
+      if (v.paidDays > 0) mk(req.from_date, v.paidTo, true, v.paidDays, req.reason || '');
+      if (v.unpaidDays > 0) mk(v.paidTo ? addDays(v.paidTo, 1) : req.from_date, req.to_date, false, v.unpaidDays, (req.reason || '') + (req.paid ? ' (no paid leave left — unpaid)' : ''));
+      save(); return { paid_days: v.paidDays, unpaid_days: v.unpaidDays };
     },
     async cancelLeave(id) {
       await wait();
@@ -262,7 +377,7 @@ function demoApi() {
     async leaveBalance(employeeId) {
       await wait(150);
       const emp = db.employees.find((e) => e.id === (employeeId || uid()));
-      return leaveSummary({ employee: emp, leaves: db.leaves, settings: db.settings, holidays: db.holidays });
+      return leaveSummary({ employee: emp, leaves: db.leaves, settings: db.settings, holidays: db.holidays, attendance: db.attendance });
     },
     async teamBirthdays() { await wait(100); return db.employees.filter((e) => e.active && e.dob).map((e) => ({ employee_id: e.id, full_name: e.full_name, designation: e.designation, department: e.department, birthday: e.dob.slice(5) })); },
     async listAdjustments(ym) { await wait(100); return clone(db.adjustments.filter((a) => a.month === ym + '-01' && (isHr() || a.employee_id === uid()))); },

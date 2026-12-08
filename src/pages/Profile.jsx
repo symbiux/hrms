@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { Monitor, Moon, Sun, KeyRound, LogOut, RotateCcw, Wallet, CalendarDays } from 'lucide-react';
+import { useRef } from 'react';
+import { Monitor, Moon, Sun, KeyRound, LogOut, RotateCcw, Wallet, CalendarDays, BookOpen, PencilLine, Paperclip } from 'lucide-react';
+import { useAsync } from '../components/hooks.js';
+import { Field, LeaveStatus } from '../components/ui.jsx';
 import { Link } from 'react-router-dom';
 import { useApp } from '../components/AppContext.jsx';
 import { useToast } from '../components/Toast.jsx';
@@ -14,6 +17,21 @@ export default function Profile() {
   const { me, theme, setTheme, signOut } = useApp();
   const toast = useToast();
   const [pwOpen, setPwOpen] = useState(false);
+  const changes = useAsync(() => api.listProfileChanges({ employeeId: me.id }), [me.id]);
+  const pending = (changes.data || []).find((c) => c.status === 'pending');
+  const [chg, setChg] = useState(null);
+  const [proof, setProof] = useState(null);
+  const [chgErr, setChgErr] = useState('');
+  const proofRef = useRef(null);
+  const sendChange = async (e) => {
+    e.preventDefault();
+    const c = Object.fromEntries(Object.entries(chg).map(([k, v]) => [k, String(v || '').trim()]).filter(([k, v]) => v && v !== String(me[k] || '')));
+    if (!Object.keys(c).length) return setChgErr('Change at least one field.');
+    if (c.address && !proof) return setChgErr('Attach a proof of address, e.g. an electricity bill.');
+    setBusy(true); setChgErr('');
+    try { await api.requestProfileChange(c, proof, me.id); toast.success('Change request sent to HR', { detail: 'You’ll see a notification on Home once HR has updated your profile.' }); setChg(null); setProof(null); changes.reload(); }
+    catch (x) { setChgErr(friendlyError(x)); } finally { setBusy(false); }
+  };
   const [pw, setPw] = useState(''); const [pw2, setPw2] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
 
   const changePw = async (e) => {
@@ -45,7 +63,10 @@ export default function Profile() {
       <div className="grid gap-5 md:grid-cols-[1.3fr_1fr]">
         <section className="card overflow-hidden">
           <h2 className="section-title px-5 pt-5 pb-1">Details</h2>
-          <p className="text-[13px] text-muted px-5 pb-3">To change anything here, ask HR.</p>
+          <div className="px-5 pb-3 flex flex-wrap items-center gap-2 justify-between">
+            <p className="text-[13px] text-muted">{pending ? 'Your change request is waiting for HR.' : 'You can update your email, mobile and address. Other changes: ask HR.'}</p>
+            {pending ? <LeaveStatus status="pending" /> : <button className="btn-outline !min-h-[38px] text-sm" onClick={() => { setChg({ email: me.email, mobile: me.mobile || '', address: me.address || '' }); setChgErr(''); }}><PencilLine className="w-4 h-4" />Request a change</button>}
+          </div>
           <dl className="divide-y divide-line/60">
             {rows.map(([k, v]) => <div key={k} className="flex justify-between gap-4 px-5 py-3 text-[15px]"><dt className="text-muted shrink-0">{k}</dt><dd className="font-medium text-right break-all num">{v}</dd></div>)}
           </dl>
@@ -64,6 +85,7 @@ export default function Profile() {
           <section className="card p-2">
             <Link to="/payslips" className="flex items-center gap-3 px-3 min-h-[48px] rounded-xl hover:bg-surface-2"><Wallet className="w-5 h-5 text-muted" />Payslips</Link>
             <Link to="/attendance" className="flex items-center gap-3 px-3 min-h-[48px] rounded-xl hover:bg-surface-2"><CalendarDays className="w-5 h-5 text-muted" />My attendance</Link>
+            <Link to="/policies" className="flex items-center gap-3 px-3 min-h-[48px] rounded-xl hover:bg-surface-2"><BookOpen className="w-5 h-5 text-muted" />Policies</Link>
             <button onClick={() => setPwOpen(true)} className="w-full flex items-center gap-3 px-3 min-h-[48px] rounded-xl hover:bg-surface-2 text-left"><KeyRound className="w-5 h-5 text-muted" />Change password</button>
             {IS_DEMO && <button onClick={() => { api.resetDemo(); window.location.reload(); }} className="w-full flex items-center gap-3 px-3 min-h-[48px] rounded-xl hover:bg-surface-2 text-left"><RotateCcw className="w-5 h-5 text-muted" />Reset demo data</button>}
             <button onClick={signOut} className="w-full flex items-center gap-3 px-3 min-h-[48px] rounded-xl hover:bg-absent/[0.06] text-absent text-left"><LogOut className="w-5 h-5" />Sign out</button>
@@ -71,6 +93,22 @@ export default function Profile() {
         </div>
       </div>
 
+      <Modal open={!!chg} onClose={() => setChg(null)} title="Request a profile change" subtitle="HR checks and approves the change. You’ll be notified when it’s done."
+        footer={<><button className="btn-ghost" onClick={() => setChg(null)}>Cancel</button><button form="chg-form" className="btn-primary" disabled={busy}>{busy ? 'Sending…' : 'Send to HR'}</button></>}>
+        {chg && (
+          <form id="chg-form" onSubmit={sendChange} className="space-y-4 pb-2">
+            <TextInput label="Email" name="chg-email" type="email" value={chg.email} onChange={(e) => setChg((x) => ({ ...x, email: e.target.value }))} hint="Changing this changes the email you sign in with." />
+            <TextInput label="Mobile" name="chg-mobile" inputMode="numeric" maxLength={10} value={chg.mobile} onChange={(e) => setChg((x) => ({ ...x, mobile: e.target.value.replace(/\D/g, '') }))} />
+            <Field label="Address" htmlFor="chg-address"><textarea id="chg-address" className="input py-2.5 min-h-[76px]" value={chg.address} onChange={(e) => setChg((x) => ({ ...x, address: e.target.value }))} /></Field>
+            <div>
+              <input ref={proofRef} type="file" accept=".pdf,.png,.jpg,.jpeg" className="hidden" onChange={(e) => setProof(e.target.files?.[0] || null)} />
+              <button type="button" className="btn-outline w-full" onClick={() => proofRef.current?.click()}><Paperclip className="w-4 h-4" />{proof ? proof.name : 'Attach proof of address'}</button>
+              <p className="hint">Needed for an address change — e.g. an electricity bill. PDF or photo.</p>
+            </div>
+            {chgErr && <p className="err" role="alert">{chgErr}</p>}
+          </form>
+        )}
+      </Modal>
       <Modal open={pwOpen} onClose={() => setPwOpen(false)} title="Change password">
         <form onSubmit={changePw} className="space-y-4 pb-4">
           <TextInput label="New password" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} hint="At least 8 characters." />

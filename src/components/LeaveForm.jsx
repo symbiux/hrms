@@ -22,8 +22,9 @@ export default function LeaveForm({ open, onClose, leaves, onDone }) {
     e.preventDefault();
     setBusy(true); setErr('');
     try {
-      await api.applyLeave({ ...f, to_date: f.half_day ? f.from_date : f.to_date });
-      toast.success('Leave request sent to HR', { detail: `${fmtDate(f.from_date)}${!f.half_day && f.to_date !== f.from_date ? ' – ' + fmtDate(f.to_date) : ''} · ${check.days} day${check.days === 1 ? '' : 's'} ${f.paid ? 'paid' : 'unpaid'}` });
+      const res = await api.applyLeave({ ...f, to_date: f.half_day ? f.from_date : f.to_date });
+      const pd = Number(res?.paid_days ?? (f.paid ? check.days : 0)), ud = Number(res?.unpaid_days ?? (f.paid ? 0 : check.days));
+      toast.success('Leave request sent to HR', { detail: `${fmtDate(f.from_date)}${!f.half_day && f.to_date !== f.from_date ? ' – ' + fmtDate(f.to_date) : ''} · ${[pd && `${pd} paid`, ud && `${ud} unpaid`].filter(Boolean).join(' + ')}` });
       onDone?.(); onClose();
       setF({ from_date: today, to_date: today, half_day: false, paid: true, reason: '' });
     } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); }
@@ -45,7 +46,9 @@ export default function LeaveForm({ open, onClose, leaves, onDone }) {
           <textarea id="reason" className="input py-2.5 min-h-[84px]" value={f.reason} onChange={(e) => set('reason', e.target.value)} placeholder="e.g. Family function in Pune" />
         </Field>
         <div className={`rounded-2xl px-4 py-3 text-[15px] ${check.ok ? 'bg-cobalt-50 dark:bg-cobalt/15' : 'bg-absent/[0.07]'}`} role="status">
-          {check.ok ? <>This uses <b className="num">{check.days}</b> {f.paid ? 'paid' : 'unpaid'} leave day{check.days === 1 ? '' : 's'}.</> : check.error}
+          {!check.ok ? check.error : f.paid && check.unpaidDays > 0
+            ? <>You have <b className="num">{check.paidDays}</b> paid day{check.paidDays === 1 ? '' : 's'} left, so <b className="num">{check.unpaidDays}</b> of the {check.days} day{check.days === 1 ? '' : 's'} will be <b>unpaid leave</b>.</>
+            : <>This uses <b className="num">{check.days}</b> {f.paid ? 'paid' : 'unpaid'} leave day{check.days === 1 ? '' : 's'}.</>}
         </div>
         {err && <p className="err" role="alert">{err}</p>}
       </form>

@@ -1,6 +1,6 @@
 import { NavLink, useOutlet, useLocation } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Home, CalendarDays, Plane, Wallet, UserRound, Sun, Users, Grid3x3, CheckSquare, Banknote, Settings, Briefcase, LogOut, FileText } from 'lucide-react';
+import { Home, CalendarDays, Plane, Wallet, UserRound, Sun, Users, Grid3x3, CheckSquare, Banknote, Settings, Briefcase, LogOut, FileText, BookOpen } from 'lucide-react';
 import Logo from './Logo.jsx';
 import { Avatar } from './ui.jsx';
 import { useApp } from './AppContext.jsx';
@@ -11,13 +11,14 @@ export const ME_NAV = [
   { to: '/attendance', label: 'My attendance', short: 'Attendance', icon: CalendarDays },
   { to: '/leave', label: 'Leave', icon: Plane },
   { to: '/payslips', label: 'Payslips', icon: Wallet },
+  { to: '/policies', label: 'Policies', icon: BookOpen, hideTab: true },
   { to: '/profile', label: 'My profile', short: 'Profile', icon: UserRound },
 ];
 export const HR_NAV = [
   { to: '/hr', label: 'Today', icon: Sun, end: true },
   { to: '/hr/employees', label: 'Employees', icon: Users },
   { to: '/hr/attendance', label: 'Team attendance', icon: Grid3x3 },
-  { to: '/hr/leave', label: 'Leave approvals', icon: CheckSquare },
+  { to: '/hr/leave', label: 'Approvals', icon: CheckSquare },
   { to: '/hr/payroll', label: 'Payroll', icon: Banknote },
   { to: '/hr/documents', label: 'Documents', icon: FileText },
   { to: '/hr/settings', label: 'Settings', icon: Settings },
@@ -71,8 +72,8 @@ function Sidebar({ me, pending, onSignOut }) {
 function TabBar({ me }) {
   const isHr = me?.role === 'hr';
   const tabs = isHr
-    ? [ME_NAV[0], { to: '/hr', label: 'HR desk', icon: Briefcase, match: '/hr' }, ME_NAV[2], ME_NAV[3], ME_NAV[4]]
-    : ME_NAV;
+    ? [ME_NAV[0], { to: '/hr', label: 'HR desk', icon: Briefcase, match: '/hr' }, ME_NAV[2], ME_NAV[3], ME_NAV[5]]
+    : ME_NAV.filter((n) => !n.hideTab);
   const { pathname } = useLocation();
   return (
     <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-surface/90 dark:bg-surface/90 backdrop-blur-xl border-t border-line/80 safe-bottom" aria-label="Main">

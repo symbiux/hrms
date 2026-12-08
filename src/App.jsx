@@ -14,6 +14,7 @@ import MyAttendance from './pages/MyAttendance.jsx';
 import Leave from './pages/Leave.jsx';
 import Payslips from './pages/Payslips.jsx';
 import Profile from './pages/Profile.jsx';
+import Policies from './pages/Policies.jsx';
 import { DEFAULT_SETTINGS } from './lib/attendance.js';
 import { useTheme } from './components/hooks.js';
 import { BrandProvider, useBrand } from './components/Brand.jsx';
@@ -114,6 +115,7 @@ function Shell({ initialRecovery, initialAuthError }) {
             <Route path="leave" element={<Leave />} />
             <Route path="payslips" element={<Payslips />} />
             <Route path="profile" element={<Profile />} />
+            <Route path="policies" element={<Policies />} />
             <Route path="hr" element={hr(<Today />)} />
             <Route path="hr/employees" element={hr(<Employees />)} />
             <Route path="hr/attendance" element={hr(<TeamAttendance />)} />

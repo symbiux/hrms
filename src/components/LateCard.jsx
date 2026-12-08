@@ -3,7 +3,8 @@ import { Avatar } from './ui.jsx';
 import { fmtDate, fmtTime, dayName } from '../lib/dates.js';
 
 /** A late arrival waiting for HR. monthCount = late marks this employee has this month. */
-export default function LateCard({ row, employee, monthCount, allowed, busy, onDecide, compact = false }) {
+export default function LateCard({ row, employee, monthCount, allowed, busy, onDecide, compact = false, modes = [] }) {
+  const mode = row.work_mode_id ? modes.find((m) => m.id === row.work_mode_id) : null;
   const over = monthCount > allowed;
   const actions = (
     <div className={`grid grid-cols-2 gap-2 ${compact ? '' : 'mt-4'}`}>
@@ -17,11 +18,12 @@ export default function LateCard({ row, employee, monthCount, allowed, busy, onD
         <Avatar name={employee?.full_name} size={compact ? 36 : 42} />
         <div className="flex-1 min-w-0">
           <div className="font-semibold truncate">{employee?.full_name}</div>
-          <div className="text-[13px] text-muted num">{dayName(row.work_date)}, {fmtDate(row.work_date, { noYear: true })} · in at {fmtTime(row.in_time)} · {row.late_minutes} min late</div>
+          <div className="text-[13px] text-muted num">{dayName(row.work_date)}, {fmtDate(row.work_date, { noYear: true })} · in at {fmtTime(row.in_time)}{row.late_minutes > 0 ? ` · ${row.late_minutes} min late` : ''}{mode ? ` · ${mode.name}` : ''}</div>
         </div>
-        <span className={`pill num ${over ? 'bg-absent/10 text-absent' : 'bg-half/15 text-[#9A6A00] dark:text-half'}`}>{monthCount} late this month</span>
+        {row.late_minutes > 0 && <span className={`pill num ${over ? 'bg-absent/10 text-absent' : 'bg-half/15 text-[#9A6A00] dark:text-half'}`}>{monthCount} late this month</span>}
       </div>
-      {row.late_reason && <p className="mt-2.5 text-[15px]">“{row.late_reason}”</p>}
+      {row.late_reason && <p className="mt-2.5 text-[15px]">Late: “{row.late_reason}”</p>}
+      {row.work_note && <p className="mt-1.5 text-[15px]">{mode?.name || 'Note'}: “{row.work_note}”</p>}
       <div className={compact ? 'mt-3' : ''}>{actions}</div>
     </article>
   );

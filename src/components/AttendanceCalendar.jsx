@@ -54,7 +54,7 @@ export function DayDetail({ day, offices }) {
   const office = (id) => offices.find((o) => o.id === id)?.name;
   const items = [
     ['Punch in', r?.in_time ? `${fmtTime(r.in_time)}${r.in_distance_m != null ? ` · ${fmtDistance(r.in_distance_m)} from ${office(r.in_office_id) || 'office'}` : ''}` : '—'],
-    ['Punch out', r?.out_time ? `${fmtTime(r.out_time)}${r.out_distance_m != null ? ` · ${fmtDistance(r.out_distance_m)} from ${office(r.out_office_id) || 'office'}` : ''}` : '—'],
+    ['Punch out', r?.out_time ? `${fmtTime(r.out_time)}${r.out_distance_m != null ? ` · ${fmtDistance(r.out_distance_m)} from ${office(r.out_office_id) || 'office'}` : ''}` : r?.in_time ? 'NA' : '—'],
     ['Hours', day.hours != null ? fmtHours(day.hours) : '—'],
   ];
   return (

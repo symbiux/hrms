@@ -10,6 +10,12 @@ export function dayRemarks(d) {
   return [
     d.holiday,
     d.assumed && 'Default office hours',
+    d.short && !['week_off', 'holiday'].includes(d.status) && 'Short Saturday (10-2)',
+    d.workedOnLeave && 'Worked on approved leave - leave not counted',
+    d.row?.work_note && `Note: ${d.row.work_note}`,
+    d.row?.regularised && 'Regularised by HR',
+    d.row?.mode_status === 'pending' && 'Work mode waiting for HR',
+    d.row?.mode_status === 'rejected' && 'Work mode not approved by HR',
     d.late && 'Late',
     d.row?.late_reason && `Reason: ${d.row.late_reason}`,
     d.status === 'late_pending' && 'Waiting for HR',
@@ -78,7 +84,7 @@ export async function attendancePdf({ ym, people, brand, company, settings, offi
     const rows = days.filter((d) => d.status !== 'upcoming').map((d) => [
       fmtDate(d.date, { noYear: true }), dayName(d.date).slice(0, 3), STATUS[d.status]?.label || d.status,
       d.row?.in_time ? fmtTime(d.row.in_time) : d.assumed ? hm(settings?.office_start) : '',
-      d.row?.out_time ? fmtTime(d.row.out_time) : d.assumed ? hm(settings?.office_end) : '',
+      d.row?.out_time ? fmtTime(d.row.out_time) : d.assumed ? hm(settings?.office_end) : d.row?.in_time ? 'NA' : '',
       d.hours != null ? fmtHours(d.hours) : '', office(d.row?.in_office_id), dayRemarks(d),
     ]);
     const res = await table(ctx, {

@@ -23,7 +23,7 @@ function logRows(emp, days, offices, settings) {
     'Employee ID': emp.emp_code, Name: emp.full_name,
     Date: d.date, Day: dayName(d.date), Status: STATUS[d.status]?.label || d.status,
     'Punch in': d.row?.in_time ? fmtTime(d.row.in_time) : d.assumed ? hm(settings?.office_start) : '',
-    'Punch out': d.row?.out_time ? fmtTime(d.row.out_time) : d.assumed ? hm(settings?.office_end) : '',
+    'Punch out': d.row?.out_time ? fmtTime(d.row.out_time) : d.assumed ? hm(settings?.office_end) : d.row?.in_time ? 'NA' : '',
     Hours: hrs(d.hours),
     'Distance in (m)': d.row?.in_distance_m ?? '', 'Distance out (m)': d.row?.out_distance_m ?? '',
     Office: officeName(d.row?.in_office_id),

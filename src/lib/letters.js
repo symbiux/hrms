@@ -122,13 +122,30 @@ Signature: ____________________          Date: ______________`,
   {
     id: 'closure', name: 'Closure Documents', subject: 'Relieving letter',
     fields: [
-      { key: 'kind', label: 'Document', type: 'select', options: ['Relieving letter', 'Experience certificate', 'Full and final settlement'], default: 'Relieving letter' },
+      { key: 'kind', label: 'Document', type: 'select', options: ['Relieving letter', 'Termination letter', 'Experience certificate', 'Full and final settlement'], default: 'Relieving letter' },
+      { key: 'termination_reason', label: 'Reason (for termination)', type: 'textarea', placeholder: 'e.g. Repeated breach of the attendance policy despite warnings' },
       { key: 'resignation_date', label: 'Resignation date', type: 'date' },
       { key: 'last_working_day', label: 'Last working day', type: 'date' },
       { key: 'settlement_amount', label: 'Settlement amount (for full and final)', type: 'number' },
     ],
     subjectFn: (f) => f.kind || 'Relieving letter',
     body: (e, f, co) => {
+      if (f.kind === 'Termination letter') return `Dear ${first(e)},
+
+This letter is to inform you that your employment with ${co} as ${e.designation || '[designation]'} is terminated, effective ${fmtDate(f.last_working_day)}.
+
+The reason for this decision is:
+
+${f.termination_reason || '[reason]'}
+
+Your full and final settlement, including salary up to your last working day and any eligible dues, will be processed as per company policy. Please return all company property, including ID cards, documents and equipment, to HR on or before your last working day.
+
+Please contact HR if you have any questions.
+
+## Acknowledgement
+I have received this letter.
+
+Signature: ____________________          Date: ______________`;
       if (f.kind === 'Experience certificate') return `To whom it may concern,
 
 This is to certify that ${e.full_name} (Employee ID ${e.emp_code}) worked with ${co} from ${fmtDate(e.joining_date)} to ${fmtDate(f.last_working_day)}. At the time of leaving, ${first(e)} held the position of ${e.designation || '[designation]'}${e.department ? ` in ${e.department}` : ''}.
