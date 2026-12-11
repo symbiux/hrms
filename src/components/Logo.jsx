@@ -33,3 +33,14 @@ export default function Logo({ size = 36, light = false, className = '' }) {
     </span>
   );
 }
+
+/** A name and logo as they will look on the dark menu, for previews before saving. */
+export function PreviewLogo({ name, logo }) {
+  const [main, last] = splitName(name);
+  return (
+    <span className="inline-flex items-center gap-2.5 min-w-0">
+      {logo ? <img src={logo} alt="" className="w-9 h-9 rounded-[22%] bg-white object-contain" /> : <DefaultMark size={36} />}
+      <span className="font-display text-[17px] text-white truncate"><b className="font-extrabold">{main}</b>{last && <> <span className="font-semibold text-cobalt-300">{last}</span></>}</span>
+    </span>
+  );
+}

@@ -2,8 +2,8 @@ import { useRef, useState } from 'react';
 import { MapPin, Plus, Trash2, Crosshair, ExternalLink, CalendarPlus, Building2, ImageUp, RotateCcw, FileSpreadsheet } from 'lucide-react';
 import ImportDialog from '../../components/ImportDialog.jsx';
 import LetterheadSettings from '../../components/LetterheadSettings.jsx';
-import { DefaultMark } from '../../components/Logo.jsx';
-import { fileToLogo, splitName, DEFAULT_APP_NAME } from '../../components/Brand.jsx';
+import { DefaultMark, PreviewLogo } from '../../components/Logo.jsx';
+import { fileToLogo, DEFAULT_APP_NAME } from '../../components/Brand.jsx';
 import { useApp } from '../../components/AppContext.jsx';
 import { useAsync, getFreshPosition } from '../../components/hooks.js';
 import { useToast } from '../../components/Toast.jsx';
@@ -320,12 +320,3 @@ export default function Settings() {
   );
 }
 
-function PreviewLogo({ name, logo }) {
-  const [main, last] = splitName(name);
-  return (
-    <span className="inline-flex items-center gap-2.5 min-w-0">
-      {logo ? <img src={logo} alt="" className="w-9 h-9 rounded-[22%] bg-white object-contain" /> : <DefaultMark size={36} />}
-      <span className="font-display text-[17px] text-white truncate"><b className="font-extrabold">{main}</b>{last && <> <span className="font-semibold text-cobalt-300">{last}</span></>}</span>
-    </span>
-  );
-}

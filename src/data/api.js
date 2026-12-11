@@ -43,6 +43,11 @@ export function friendlyError(err) {
 // e.g. https://…/hrms/?c=acme. The code is remembered on this device, so the next
 // visit without it still shows that company's name and logo.
 const COMPANY_KEY = 'pc-hrms-company';
+// Remember which company this device signs in to (after a sign-in), or forget it (the HRMS owner).
+export function rememberCompany(code) {
+  try { if (code) localStorage.setItem(COMPANY_KEY, code); else localStorage.removeItem(COMPANY_KEY); } catch { /* storage blocked */ }
+}
+
 export function companyCode() {
   try {
     const fromLink = new URLSearchParams(window.location.search).get('c');
@@ -137,6 +142,9 @@ function liveApi() {
     },
     // Refused by the database while any company is on the package.
     async deletePackage(id) { return unwrap(await sb.rpc('delete_package', { p_id: id })); },
+    // The SaaS product's own name and logo (what the owner and the plain sign-in page show).
+    async platformBranding() { return unwrap(await sb.rpc('platform_branding')); },
+    async savePlatformBranding(b) { return unwrap(await sb.rpc('save_platform_branding', { p_name: b.name, p_logo: b.logo || null })); },
     async getSettings() { return unwrap(await sb.from('settings').select('*').eq('id', 1).single()); },
     // Name and logo for the login page: the company in the link (?c=code), else the main company.
     async getBranding() { const code = companyCode(); return unwrap(await sb.rpc('public_branding', code ? { p_code: code } : {})); },
@@ -295,6 +303,8 @@ function demoApi() {
     async listPackages() { throw new DemoError('The owner screen needs the live database.'); },
     async savePackage() { throw new DemoError('The owner screen needs the live database.'); },
     async deletePackage() { throw new DemoError('The owner screen needs the live database.'); },
+    async platformBranding() { return { app_name: db.settings.app_name, logo_data: db.settings.logo_data, is_product: true }; },
+    async savePlatformBranding() { throw new DemoError('The owner screen needs the live database.'); },
     async saveSettings(s) { requireHr(); await wait(); db.settings = { ...db.settings, ...s }; save(); return clone(db.settings); },
     async listOffices() { await wait(100); return clone(db.offices); },
     async saveOffice(o) {

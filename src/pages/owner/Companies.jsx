@@ -20,6 +20,7 @@ import { useToast } from '../../components/Toast.jsx';
 import { api, friendlyError } from '../../data/api.js';
 import { FEATURES, ALL_ON } from '../../lib/features.js';
 import Packages, { priceText } from './Packages.jsx';
+import ProductName from './ProductName.jsx';
 
 // The link a company's staff use to sign in. "?c=code" shows that company's name and logo.
 export const loginLink = (code) => `${window.location.origin}${window.location.pathname}?c=${code}`;
@@ -28,19 +29,26 @@ export const loginLink = (code) => `${window.location.origin}${window.location.p
 const CODE_RE = /^[a-z0-9][a-z0-9-]{1,30}$/;
 const toCode = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 31);
 
-// The owner screen: a Companies tab and a Packages tab.
+// The owner screen: Companies, Packages, and the product's own name.
+const TITLES = {
+  companies: ['Companies', 'Every company using the HRMS. You see counts and settings here, not their staff records.'],
+  packages: ['Packages', 'What you sell: the price and the features each package includes.'],
+  product: ['Product name', 'The name and logo of the HRMS itself, as you and new visitors see it.'],
+};
+
 export default function Companies() {
   const [tab, setTab] = useState('companies');
   const list = useAsync(() => api.listCompanies(), []);
   const packages = useAsync(() => api.listPackages(), []);
   return (
     <div>
-      <PageHeader title={tab === 'companies' ? 'Companies' : 'Packages'}
-        subtitle={tab === 'companies' ? 'Every company using the HRMS. You see counts and settings here, not their staff records.' : 'What you sell: the price and the features each package includes.'} />
+      <PageHeader title={TITLES[tab][0]} subtitle={TITLES[tab][1]} />
       <Segmented id="owner-tab" className="mb-5" value={tab}
-        onChange={(t) => { setTab(t); if (t === 'companies') list.reload(); else packages.reload(); }}
-        options={[{ value: 'companies', label: 'Companies' }, { value: 'packages', label: 'Packages' }]} />
-      {tab === 'companies' ? <CompanyList list={list} packages={packages} /> : <Packages list={packages} />}
+        onChange={(t) => { setTab(t); if (t === 'companies') list.reload(); if (t === 'packages') packages.reload(); }}
+        options={[{ value: 'companies', label: 'Companies' }, { value: 'packages', label: 'Packages' }, { value: 'product', label: 'Product name' }]} />
+      {tab === 'companies' && <CompanyList list={list} packages={packages} />}
+      {tab === 'packages' && <Packages list={packages} />}
+      {tab === 'product' && <ProductName />}
     </div>
   );
 }
