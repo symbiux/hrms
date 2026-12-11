@@ -26,7 +26,17 @@ export default function Documents() {
   const [empId, setEmpId] = useState('');
   const [fields, setFields] = useState({});
   const [date, setDate] = useState(todayIST());
-  const [sign, setSign] = useState({ name: me.full_name, designation: 'HR' });
+  // Signatory: the signed-in HR person by default (name and designation from their employee record);
+  // whatever HR types is remembered on this device for the next letter.
+  const [sign, setSignState] = useState(() => {
+    const own = { name: me.full_name, designation: me.designation || 'HR' };
+    try { return { ...own, ...JSON.parse(localStorage.getItem(`pc-hrms-signatory-${me.id}`) || '{}') }; } catch { return own; }
+  });
+  const setSign = (fn) => setSignState((x) => {
+    const n = typeof fn === 'function' ? fn(x) : fn;
+    try { localStorage.setItem(`pc-hrms-signatory-${me.id}`, JSON.stringify(n)); } catch { /* storage blocked */ }
+    return n;
+  });
   const [body, setBody] = useState('');
   const [edited, setEdited] = useState(false);
   const [preview, setPreview] = useState(null);
@@ -114,6 +124,9 @@ export default function Documents() {
                 <div className="grid sm:grid-cols-2 gap-4 pt-4 border-t border-line/70">
                   <TextInput label="Signed by" name="sign-name" value={sign.name} onChange={(e) => setSign((x) => ({ ...x, name: e.target.value }))} />
                   <TextInput label="Signatory designation" name="sign-des" value={sign.designation} onChange={(e) => setSign((x) => ({ ...x, designation: e.target.value }))} />
+                  {(sign.name !== me.full_name || sign.designation !== (me.designation || 'HR')) && (
+                    <button type="button" className="btn-ghost !min-h-[36px] text-sm sm:col-span-2 justify-self-start" onClick={() => setSign({ name: me.full_name, designation: me.designation || 'HR' })}>Use my name and designation</button>
+                  )}
                 </div>
               </>
             )}
