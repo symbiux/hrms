@@ -1,22 +1,44 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api } from '../data/api.js';
 
-export const DEFAULT_APP_NAME = 'Perpetual Capital HRMS';
-const Ctx = createContext({ name: DEFAULT_APP_NAME, logo: '', setBrand: () => {}, reload: () => {} });
+// Shown only if nothing else is known yet (very first visit, offline). The real
+// names come from the database: each company's own app name, or the product name
+// the HRMS owner sets on the owner screen.
+export const DEFAULT_APP_NAME = 'HRMS';
+const Ctx = createContext({ name: DEFAULT_APP_NAME, logo: '', company: '', setBrand: () => {}, reload: () => {} });
 const CACHE = 'pc-hrms-brand';
 
-/** App name and logo, editable by HR in Settings → Branding. Loaded before sign-in. */
+/**
+ * The name and logo on the loading screen, sign-in page, menu and browser tab.
+ *
+ *   * A company's staff see their company's own name and logo (Settings → Branding).
+ *   * The HRMS owner, and the sign-in page opened without a company link, see the
+ *     product name and logo (owner screen → Product name).
+ *
+ * The last name and logo seen are remembered on this device, so after a refresh the
+ * loading animation already shows the right name. Once someone has signed in, the
+ * remembered name comes from their own account ("fromAccount") and is not replaced
+ * by the sign-in page's name on the next refresh.
+ */
 export function BrandProvider({ children }) {
   const [brand, setBrandState] = useState(() => {
     try { return JSON.parse(localStorage.getItem(CACHE)) || { name: DEFAULT_APP_NAME, logo: '' }; } catch { return { name: DEFAULT_APP_NAME, logo: '' }; }
   });
-  const setBrand = useCallback((b) => {
-    const next = { name: b.app_name?.trim() || b.name?.trim() || DEFAULT_APP_NAME, logo: b.logo_data ?? b.logo ?? '' };
+  // b: a settings row or a branding answer from the database. fromAccount: it came from the signed-in account.
+  const setBrand = useCallback((b, { fromAccount = false } = {}) => {
+    const next = {
+      name: b.app_name?.trim() || b.name?.trim() || DEFAULT_APP_NAME, logo: b.logo_data ?? b.logo ?? '',
+      company: b.is_product ? '' : (b.company_name || b.company || ''), fromAccount,
+    };
     setBrandState(next);
     try { localStorage.setItem(CACHE, JSON.stringify(next)); } catch { /* storage full or blocked */ }
   }, []);
-  const reload = useCallback(() => api.getBranding().then(setBrand).catch(() => {}), [setBrand]);
-  useEffect(() => { reload(); }, [reload]);
+  // The sign-in page's name: the company in the link (?c=code) or the one last used on this device, else the product.
+  const reload = useCallback(() => api.getBranding().then((b) => b && setBrand(b)).catch(() => {}), [setBrand]);
+  useEffect(() => {
+    const hasLink = new URLSearchParams(window.location.search).has('c');
+    if (hasLink || !brand.fromAccount) reload();
+  }, [reload]); // eslint-disable-line react-hooks/exhaustive-deps -- only when the app first opens
   useEffect(() => { document.title = brand.name; }, [brand.name]);
   // Browser-tab and home-screen icons follow the uploaded logo (default icons when there is none).
   useEffect(() => {

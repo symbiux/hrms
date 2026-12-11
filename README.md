@@ -272,6 +272,11 @@ DRY_RUN=true npm run payslips      # payslip PDFs from demo data into payslips-o
 - The anon key in the web app is public by design. The service_role key is used only by the monthly GitHub Action.
 
 ## Several companies
-Each company sees only its own staff, attendance, leave, payslips, files and settings. The HRMS owner (listed in `platform_admins`) opens **Companies** in the menu to add a company and its first admin, choose its features and staff limit, or pause it. Send the new admin the company's sign-in link (`…/?c=<code>`); they choose "First time" to set a password.
+Each company sees only its own staff, attendance, leave, payslips, files and settings. The HRMS owner (listed in `platform_admins`) opens **Companies and packages** in the menu to add a company and its first admin, choose its package, features and staff limit, or pause it. Send the new admin the company's sign-in link (`…/?c=<code>`); they choose "First time" to set a password.
+
+### Packages
+The owner's screen has a **Packages** tab: create and edit packages with a price (flat, or per active staff), monthly or yearly billing, a staff limit and a tick for each feature. Every company is on one package; a change to a package reaches all its companies at once. On a company's Edit screen the owner can still switch one feature on or off for that company only, or press "Follow the package" to undo that.
+
+To add a new feature later: add its key to `feature_list()` in the database and to `FEATURES` in `src/lib/features.js`. It then appears as a tick on every package and a switch on every company.
 
 Scripts: set `COMPANY=<code>` to run payslips or the mailer for one company only. Without it, payslips run for every active company that has payroll switched on.

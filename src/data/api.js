@@ -43,6 +43,11 @@ export function friendlyError(err) {
 // e.g. https://…/hrms/?c=acme. The code is remembered on this device, so the next
 // visit without it still shows that company's name and logo.
 const COMPANY_KEY = 'pc-hrms-company';
+// Remember which company this device signs in to (after a sign-in), or forget it (the HRMS owner).
+export function rememberCompany(code) {
+  try { if (code) localStorage.setItem(COMPANY_KEY, code); else localStorage.removeItem(COMPANY_KEY); } catch { /* storage blocked */ }
+}
+
 export function companyCode() {
   try {
     const fromLink = new URLSearchParams(window.location.search).get('c');
@@ -103,19 +108,43 @@ function liveApi() {
       return { ...data, features: { ...ALL_ON, ...(data?.company?.features || {}) } };
     },
     // HRMS owner screen: every company, with staff counts (no staff details).
+    // Each row has its package, its switches as worked out (features), the
+    // switches set only for that company (overrides) and this month's price.
     async listCompanies() { return unwrap(await sb.rpc('list_companies')); },
+    // A new company starts on a package. "overrides" are switches that differ
+    // from the package for this one company (usually none).
     async createCompany(c) {
       return unwrap(await sb.rpc('create_company', {
         p_name: c.name, p_code: c.code, p_admin_name: c.admin_name, p_admin_email: c.admin_email,
-        p_admin_code: c.admin_code || 'A001', p_features: c.features || {}, p_max_employees: c.max_employees || null, p_plan: c.plan || 'standard',
+        p_admin_code: c.admin_code || 'A001', p_package_id: c.package_id, p_features: c.overrides || {},
+        p_max_employees: c.max_employees || null,
       }));
     },
+    // Change a company. Leave a field out to keep it. "overrides", when sent,
+    // REPLACES the company's own switches ({} means: follow the package exactly).
+    // max_employees: a number sets this company's own limit, null goes back to the package's limit.
     async updateCompany(c) {
       return unwrap(await sb.rpc('update_company', {
-        p_id: c.id, p_name: c.name ?? null, p_status: c.status ?? null, p_plan: c.plan ?? null, p_features: c.features ?? null,
-        p_max_employees: c.max_employees || null, p_clear_limit: c.max_employees === null,
+        p_id: c.id, p_name: c.name ?? null, p_status: c.status ?? null, p_package_id: c.package_id ?? null,
+        p_features: c.overrides ?? null, p_max_employees: c.max_employees || null, p_clear_limit: c.max_employees === null,
       }));
     },
+    // Packages: what the owner sells. Each lists its price and which features it includes.
+    // Changing a package reaches every company on it straight away.
+    async listPackages() { return unwrap(await sb.rpc('list_packages')); },
+    async savePackage(p) {
+      return unwrap(await sb.rpc('save_package', {
+        p_id: p.id || null, p_name: p.name, p_description: p.description || null, p_price: Number(p.price) || 0,
+        p_currency: p.currency || 'INR', p_pricing: p.pricing, p_billing: p.billing,
+        p_max_employees: p.max_employees || null, p_features: p.features, p_active: p.active !== false,
+        p_sort_order: Number(p.sort_order) || 0,
+      }));
+    },
+    // Refused by the database while any company is on the package.
+    async deletePackage(id) { return unwrap(await sb.rpc('delete_package', { p_id: id })); },
+    // The SaaS product's own name and logo (what the owner and the plain sign-in page show).
+    async platformBranding() { return unwrap(await sb.rpc('platform_branding')); },
+    async savePlatformBranding(b) { return unwrap(await sb.rpc('save_platform_branding', { p_name: b.name, p_logo: b.logo || null })); },
     async getSettings() { return unwrap(await sb.from('settings').select('*').eq('id', 1).single()); },
     // Name and logo for the login page: the company in the link (?c=code), else the main company.
     async getBranding() { const code = companyCode(); return unwrap(await sb.rpc('public_branding', code ? { p_code: code } : {})); },
@@ -271,6 +300,11 @@ function demoApi() {
     async listCompanies() { throw new DemoError('The owner screen needs the live database.'); },
     async createCompany() { throw new DemoError('The owner screen needs the live database.'); },
     async updateCompany() { throw new DemoError('The owner screen needs the live database.'); },
+    async listPackages() { throw new DemoError('The owner screen needs the live database.'); },
+    async savePackage() { throw new DemoError('The owner screen needs the live database.'); },
+    async deletePackage() { throw new DemoError('The owner screen needs the live database.'); },
+    async platformBranding() { return { app_name: db.settings.app_name, logo_data: db.settings.logo_data, is_product: true }; },
+    async savePlatformBranding() { throw new DemoError('The owner screen needs the live database.'); },
     async saveSettings(s) { requireHr(); await wait(); db.settings = { ...db.settings, ...s }; save(); return clone(db.settings); },
     async listOffices() { await wait(100); return clone(db.offices); },
     async saveOffice(o) {

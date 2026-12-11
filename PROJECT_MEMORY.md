@@ -145,8 +145,8 @@ Conventions:
 - The product name "Perpetual Capital HRMS" is the default brand. HR can rename it in Settings → Branding.
 - Role label in the UI is "HR" (the database value is `hr`).
 
-## Several companies (branch `multi-company`, not live yet)
-- Migration `supabase/migrations/2026-12-11_multi_company.sql`, undo in `..._UNDO.sql`. Tested on hrms-development; not applied to the live database.
+## Several companies (live since 11 Dec 2026)
+- Migration `supabase/migrations/2026-12-11_multi_company.sql`, undo in `..._UNDO.sql`. Applied to the live database on 11 Dec 2026; backup of live before it is in database schema `backup_20261211`.
 - `companies` table (name, code, plan, status active/paused, max_employees, `features` jsonb; a missing feature key counts as on). Perpetual Capital is the default company (`is_default`), code `perpetual`; every existing row is stamped with it.
 - Every table has `company_id`. Each table has a RESTRICTIVE `<table>_same_company` rule, so nobody sees or changes another company's rows. A paused company's staff see nothing.
 - Settings, letterheads and holidays are one per company (keys include `company_id`). Storage files sit under a `<company id>/` folder.
@@ -155,3 +155,11 @@ Conventions:
 - Sign-in link per company: the app URL with `?c=<code>`, which shows that company's name and logo on the sign-in page (`public_branding(p_code)`).
 - Server tools (SQL editor, tests, scripts with the server key) write to the default company. Scripts take `COMPANY=<code>` to run one company; without it, payslips run for every active company with payroll on.
 - One email can belong to one company only.
+
+## Packages and prices (branch `packages-domain`, not live yet)
+- Migration `supabase/migrations/2026-12-11_packages.sql`, undo in `..._packages_UNDO.sql`. Tested locally and on hrms-development; not applied to live.
+- `packages` table: name, description, price, currency, pricing (`flat` or `per_employee`), billing (`monthly` or `yearly`), staff limit, `features` (a tick per feature), active (on sale or hidden), sort order. Only the owner can read or change it (through functions).
+- Every company has `package_id`. Its features = `feature_list()` defaults, then the package's ticks, then the company's own one-off switches (`companies.features` now holds only those). Worked out by `company_features(id)`. Staff limit = the company's own limit, else the package's (`company_staff_limit(id)`).
+- Owner functions: `list_packages`, `save_package`, `delete_package` (refused while a company uses it); `create_company` and `update_company` take `p_package_id`; `update_company`'s `p_features` REPLACES the one-off switches (`{}` = follow the package). `list_companies` adds package, overrides, effective limit and the price this period.
+- App: owner screen (`#/owner`) has Companies and Packages tabs (`src/pages/owner/Companies.jsx`, `Packages.jsx`).
+- Adding a new feature later: add its key to `feature_list()` in the database (default `false` so no package gets it by surprise) and to `FEATURES` in `src/lib/features.js`; hide its page/button with `hasFeature`. It then shows as a tick on every package and a switch on every company; tick it in the packages that should include it.

@@ -10,8 +10,8 @@ import { pageAllowed } from '../lib/features.js';
 
 // Menus show only the pages this company has switched on (see lib/features.js).
 const allowed = (features, list) => list.filter((n) => pageAllowed(features, n.to));
-// Shown only to the HRMS owner: the list of customer companies.
-const OWNER_LINK = { to: '/owner', label: 'Companies', icon: Building2 };
+// Shown only to the HRMS owner: customer companies and the packages they are on.
+const OWNER_LINK = { to: '/owner', label: 'Companies and packages', short: 'Companies', icon: Building2 };
 
 export const ME_NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },

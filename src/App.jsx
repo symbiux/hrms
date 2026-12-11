@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
-import { api, friendlyError } from './data/api.js';
+import { api, friendlyError, rememberCompany } from './data/api.js';
 import { AppProvider } from './components/AppContext.jsx';
 import { ToastProvider, useToast } from './components/Toast.jsx';
 import Layout from './components/Layout.jsx';
@@ -56,7 +56,7 @@ function NotLinked({ onSignOut }) {
 
 function Shell({ initialRecovery, initialAuthError }) {
   const toast = useToast();
-  const { setBrand } = useBrand();
+  const { setBrand, reload: reloadBrand } = useBrand();
   const [session, setSession] = useState(undefined);
   const [base, setBase] = useState(null);
   const [recovery, setRecovery] = useState(initialRecovery);
@@ -80,7 +80,15 @@ function Shell({ initialRecovery, initialAuthError }) {
       const [me, settings, offices, holidays, access] = await Promise.all([api.me(), api.getSettings().catch(() => DEFAULT_SETTINGS), api.listOffices(), api.listHolidays(),
         api.myAccess().catch(() => ({ is_platform_admin: false, company: null, features: ALL_ON }))]);
       setBase({ me, settings: { ...DEFAULT_SETTINGS, ...settings }, offices, holidays, access, features: access.features || ALL_ON });
-      setBrand({ ...DEFAULT_SETTINGS, ...settings });
+      // Loading screen and menu name: the HRMS owner (not on any staff list) sees the product's
+      // name; everyone else sees their own company's. Remembered for the next refresh.
+      if (!me && access?.is_platform_admin) {
+        rememberCompany(null);
+        api.platformBranding().then((b) => b && setBrand(b, { fromAccount: true })).catch(() => {});
+      } else {
+        if (access?.company?.code) rememberCompany(access.company.code);
+        setBrand({ ...DEFAULT_SETTINGS, ...settings, company_name: settings?.company_name || access?.company?.name }, { fromAccount: true });
+      }
       // The company letterhead can be large, so it loads after the app is already on screen.
       // Payslips, letters and reports pick it up from settings.letterhead.
       api.getLetterhead()
@@ -100,7 +108,8 @@ function Shell({ initialRecovery, initialAuthError }) {
   }, [base?.me?.role]);
   useEffect(() => { refreshPending(); }, [refreshPending]);
 
-  const signOut = async () => { await api.signOut(); window.history.replaceState(null, '', window.location.pathname + '#/'); setBase(null); setSession(null); toast.info('Signed out'); };
+  // After signing out, the sign-in page shows this device's company again (or the product name).
+  const signOut = async () => { await api.signOut(); window.history.replaceState(null, '', window.location.pathname + '#/'); setBase(null); setSession(null); reloadBrand(); toast.info('Signed out'); };
 
   const exitReset = async () => {
     await api.signOut().catch(() => {});

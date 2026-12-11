@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { UserRound, ShieldCheck, MailCheck, ArrowRight } from 'lucide-react';
 import Logo from '../components/Logo.jsx';
+import { useBrand } from '../components/Brand.jsx';
 import { Segmented, TextInput } from '../components/ui.jsx';
 import { api, IS_DEMO, friendlyError } from '../data/api.js';
 import { useToast } from '../components/Toast.jsx';
@@ -23,6 +24,7 @@ function Rings() {
 
 export default function Login({ onStartReset }) {
   const toast = useToast();
+  const brand = useBrand(); // this company's name, or the product name on a plain link
   const [mode, setMode] = useState('signin');
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
@@ -64,9 +66,9 @@ export default function Login({ onStartReset }) {
           <Logo light size={40} />
           <div className="mt-10 lg:mt-auto lg:mb-16 max-w-md">
             <h1 className="font-display font-extrabold text-[30px] sm:text-[40px] leading-[1.08] tracking-tight">Your workday, in one place.</h1>
-            <p className="text-white/65 mt-3 text-[16px] leading-relaxed hidden sm:block">Punch in from the office, apply for leave and download your payslips — for everyone at Perpetual Capital.</p>
+            <p className="text-white/65 mt-3 text-[16px] leading-relaxed hidden sm:block">Punch in from the office, apply for leave and download your payslips{brand.company ? ` — for everyone at ${brand.company}` : ''}.</p>
           </div>
-          <p className="hidden lg:block text-white/35 text-sm">© {new Date().getFullYear()} Perpetual Capital</p>
+          <p className="hidden lg:block text-white/35 text-sm">© {new Date().getFullYear()} {brand.company || brand.name}</p>
         </div>
       </section>
 
