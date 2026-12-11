@@ -2,6 +2,7 @@
 // Used by salary slips, attendance and leave reports, and HR letters (browser and Node).
 import { PDFDocument, StandardFonts, rgb, LineCapStyle } from 'pdf-lib';
 import { drawTemplate, hasTemplate } from './letterheadDraw.js';
+import { signOffTemplate } from './signOff.js';
 
 export const A4 = [595.28, 841.89];
 export const M = 40;
@@ -70,6 +71,9 @@ export async function drawLogo(doc, page, x, y, size, logo) {
 export function companyHead(settings = {}, kind = 'letter') {
   const head = companyFields(settings, kind);
   if (hasTemplate(settings.letterhead)) Object.defineProperty(head, 'template', { value: settings.letterhead, enumerable: false });
+  // The company's own sign-off (Settings → Sign-off on documents), still with {company} in it.
+  // Kept out of the printed letterhead fields (not enumerable), like the template above.
+  Object.defineProperty(head, 'signOff', { value: { letter: signOffTemplate(settings, 'letter'), payslip: signOffTemplate(settings, 'payslip') }, enumerable: false });
   return head;
 }
 function companyFields(settings, kind) {

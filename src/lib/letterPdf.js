@@ -1,6 +1,7 @@
 // HR letter PDF on the company letterhead.
 import { A4, M, C, newDoc, pen, letterhead, footer, contentBottom } from './pdfCommon.js';
 import { fmtDate } from './dates.js';
+import { fillSignOff, SIGN_OFF_DEFAULTS } from './signOff.js';
 
 /**
  * letter: { title, refNo, date, subject, body, to: { full_name, designation, emp_code, department }, signatory: { name, designation } }
@@ -48,10 +49,15 @@ export async function letterPdf({ letter, company, brand, head }) {
   } };
   await paragraphs(mainText);
 
-  await need(110);
+  // Closing lines: the company's own sign-off (Settings → Sign-off on documents),
+  // e.g. "Yours sincerely," then "For Acme Traders". First line normal, the rest bold.
+  const closing = fillSignOff(head?.signOff?.letter || SIGN_OFF_DEFAULTS.letter, head?.name || company.name).split('\n');
+  await need(95 + 15 * closing.length);
   y -= 10;
-  p.text('Yours sincerely,', M, y, { size: 10.5 }); y -= 15;
-  p.text(`For ${head?.name || company.name}`, M, y, { font: bold, size: 10.5 }); y -= 50;
+  for (const [i, line] of closing.entries()) {
+    for (const w of p.wrap(line, W, { size: 10.5 })) { p.text(w, M, y, { font: i === 0 ? reg : bold, size: 10.5 }); y -= 15; }
+  }
+  y -= 35;
   page.drawLine({ start: { x: M, y: y + 12 }, end: { x: M + 170, y: y + 12 }, thickness: 0.6, color: C.LINE });
   p.text(letter.signatory?.name || '', M, y, { font: bold, size: 10.5 }); y -= 14;
   p.text(letter.signatory?.designation || 'HR', M, y, { size: 10, color: C.MUTED });

@@ -33,6 +33,7 @@ import { leavePdf } from '../src/lib/reportPdf.js';
 import { leaveSummary, leaveLedger } from '../src/lib/leave.js';
 import { inr, amountInWords } from '../src/lib/money.js';
 import { emailLetterhead } from '../src/lib/emailLetterhead.js';
+import { signOffText } from '../src/lib/signOff.js';
 
 const env = process.env;
 const flag = (v) => /^(1|true|yes)$/i.test(String(v || '').trim());
@@ -140,6 +141,8 @@ function emailBody(slip, settings, app, lh = emailLetterhead(null)) {
   const first = slip.employee.full_name.split(' ')[0];
   const month = monthLabel(slip.month);
   const company = settings.company_name || '';
+  // The company's own closing lines (Settings → Sign-off on documents), e.g. "Warm regards, HR Team, Acme".
+  const closing = signOffText(settings, 'email', company);
   const text = `Dear ${first},
 
 Please find attached your salary slip for ${month} and your leave report.
@@ -150,8 +153,7 @@ Days paid: ${slip.paid_days} of ${slip.days_in_month}
 You can also download it any time from ${app} → Payslips.
 If anything looks wrong, just reply to this email.
 
-Warm regards,
-HR Team, ${company}
+${closing}
 —
 Sent by ${app}`;
   const html = `<!doctype html><html><body style="margin:0;background:#F3F5F9;font-family:Segoe UI,Arial,sans-serif;color:#121A2B">
@@ -167,7 +169,7 @@ ${lh.header || `<tr><td style="background:#15233F;padding:20px 28px;color:#fff;f
 <div style="font-size:13px;color:#5B6475;margin-top:4px">${slip.paid_days} of ${slip.days_in_month} days paid</div>
 </td></tr></table>
 <p style="margin:20px 0 0;font-size:14px;color:#5B6475;line-height:1.5">You can also download it any time from ${esc(app)} → Payslips. If anything looks wrong, just reply to this email.</p>
-<p style="margin:24px 0 0;font-size:15px">Warm regards,<br>HR Team, ${esc(company)}</p>
+<p style="margin:24px 0 0;font-size:15px">${closing.split('\n').map(esc).join('<br>')}</p>
 </td></tr>
 <tr><td style="padding:14px 28px;border-top:1px solid #E3E7EE;font-size:12px;color:#8B93A1">Sent by ${esc(app)} · This is an automated email with your confidential salary details.</td></tr>
 ${lh.footer}

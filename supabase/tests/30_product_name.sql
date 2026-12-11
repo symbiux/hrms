@@ -44,6 +44,9 @@ do $$ declare v json; begin
   raise notice 'ok: owner can rename';
 end $$;
 reset role;
+-- Since 12 Dec 2026 a company link shows the company's own name only when the company has the
+-- "own sign-in page" extra (test 50 checks both ways). Give it to the main company here.
+update companies set features = features || '{"own_login_page": true}' where is_default;
 set role anon;
 do $$ begin
   if public.public_branding()::jsonb->>'app_name' <> 'Workvista HR' then raise exception 'anon sees wrong product name'; end if;

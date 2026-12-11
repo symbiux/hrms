@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { UserRound, ShieldCheck, MailCheck, ArrowRight } from 'lucide-react';
 import Logo from '../components/Logo.jsx';
@@ -33,6 +33,10 @@ export default function Login({ onStartReset }) {
   const [err, setErr] = useState({});
   const [sent, setSent] = useState(null);
 
+  // Each time the sign-in page opens (also after signing out), ask again which name and
+  // logo to show: the company's own only if its package includes the own sign-in page,
+  // otherwise the HRMS product's.
+  useEffect(() => { brand.reload(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once per visit
   const switchMode = (m) => { setMode(m); setErr({}); setSent(null); };
   // Find the company from the work email, so its name and logo show before signing in.
   // A ?c=company link still works when the email belongs to no single company.

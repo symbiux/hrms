@@ -9,6 +9,8 @@ import { eachDay, dow } from '../src/lib/dates.js';
 import { nearestOffice, gpsReadingProblem, travel, isImpossibleTravel } from '../src/lib/geo.js';
 import { lateCheck } from '../src/lib/late.js';
 import { isPAN, isAadhaar, isMobile, maskAadhaar, isIpRange, ipInRanges } from '../src/lib/validate.js';
+import { signOffText } from '../src/lib/signOff.js';
+import { companyHead } from '../src/lib/pdfCommon.js';
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log('  ✓ ' + name); };
@@ -365,6 +367,17 @@ ok('Aadhaar, PAN, mobile', () => {
   assert.ok(isPAN('ABCDE1234F')); assert.ok(!isPAN('ABCD1234F5'));
   assert.ok(isMobile('9876543210')); assert.ok(!isMobile('+919876543210'));
   assert.equal(maskAadhaar('123456789012'), 'XXXX XXXX 9012');
+});
+
+
+console.log('\nSign-off on documents');
+ok('Own words with {company}, empty box falls back to the usual wording', () => {
+  assert.equal(signOffText({ sign_off_letter: 'Best regards,\nFor {company}' }, 'letter', 'Acme'), 'Best regards,\nFor Acme');
+  assert.equal(signOffText({ sign_off_letter: '   ' }, 'letter', 'Acme'), 'Yours sincerely,\nFor Acme');
+  assert.equal(signOffText({}, 'email', 'Acme'), 'Warm regards,\nHR Team, Acme');
+  assert.equal(signOffText({ sign_off_payslip: 'Signed digitally.' }, 'payslip', 'Acme'), 'Signed digitally.');
+  assert.equal(companyHead({ sign_off_letter: 'Thanks,' }, 'letter').signOff.letter, 'Thanks,');
+  assert.ok(!Object.keys(companyHead({ sign_off_letter: 'Thanks,' }, 'letter')).includes('signOff')); // not printed as a letterhead field
 });
 
 console.log(`\nAll ${n} calculation checks passed.\n`);

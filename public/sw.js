@@ -1,8 +1,10 @@
 // HRMS service worker: keeps the app shell available offline
 // and makes the app installable. Data always comes from the network.
-const CACHE = 'hrms-v3';
+// v4: the installed app now uses the product's name and icon (Dec 2026); a new
+// name makes every phone drop the old cached copy.
+const CACHE = 'hrms-v4';
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest', './icons/icon-192.png'])).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html'])).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));

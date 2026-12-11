@@ -13,6 +13,7 @@ import Modal from '../../components/Modal.jsx';
 import { api, friendlyError } from '../../data/api.js';
 import { DAY_SHORT, fmtDate, dayName, todayIST } from '../../lib/dates.js';
 import { isEmail, isIpRange } from '../../lib/validate.js';
+import { SIGN_OFF_DEFAULTS } from '../../lib/signOff.js';
 import * as importers from '../../lib/importers.js';
 
 export const ONBOARDING_DEFAULT = `Dear {first_name},
@@ -158,6 +159,7 @@ export default function Settings() {
         grace_minutes: Number(s.grace_minutes ?? 15), short_saturdays: s.short_saturdays, short_day_end: (s.short_day_end || '14:00').slice(0, 5),
         legal_name: s.legal_name || '', tagline: s.tagline || '', cin: (s.cin || '').toUpperCase(), gstin: (s.gstin || '').toUpperCase(), phone: s.phone || '', company_email: s.company_email || '', website: s.website || '',
         letterhead_fields: s.letterhead_fields, payslip_fields: s.payslip_fields, onboarding_subject: s.onboarding_subject || '', onboarding_body: s.onboarding_body || '',
+        sign_off_letter: (s.sign_off_letter || '').trim() || null, sign_off_email: (s.sign_off_email || '').trim() || null, sign_off_payslip: (s.sign_off_payslip || '').trim() || null,
         saturday_rule: s.saturday_rule || null, saturday_half_day_hours: Number(s.saturday_half_day_hours), saturday_full_day_hours: Number(s.saturday_full_day_hours), allowed_office_ips: ips, max_travel_kmph: Number(s.max_travel_kmph) });
       await reloadBase(); toast.success('Settings saved');
     } catch (x) { toast.error('Couldn’t save settings', { detail: friendlyError(x) }); } finally { setBusy(false); }
@@ -198,7 +200,7 @@ export default function Settings() {
                 {s.logo_data && <button type="button" className="btn-ghost" onClick={() => setS((x) => ({ ...x, logo_data: '' }))}><RotateCcw className="w-4 h-4" />Use default</button>}
               </div>
             </div>
-            <p className="hint">Square images look best. PNG, JPG, SVG or WebP; it’s resized to 256 × 256. The menu and browser tab update straight away; the icon used when installing the app updates within a day.</p>
+            <p className="hint">Square images look best. PNG, JPG, SVG or WebP; it’s resized to 256 × 256. The menu and browser tab update straight away. The app installed on phones shows the HRMS product’s own name and icon.</p>
             <TextInput label="App name" name="app_name" className="mt-4" value={s.app_name} onChange={set('app_name')} error={err.app_name} hint="The last word is shown in a lighter weight, e.g. Perpetual Capital HRMS." />
             <div className="mt-3 rounded-2xl bg-navy px-4 py-3.5" aria-label="Preview">
               <PreviewLogo name={s.app_name || DEFAULT_APP_NAME} logo={s.logo_data} />
@@ -287,6 +289,18 @@ export default function Settings() {
                 ))}
               </div>
             </Field>
+          </div>
+          <div className="pt-5 border-t border-line/70">
+            {/* Sign-off: each company writes its own closing words for its documents. Empty box = the grey example. */}
+            <h2 className="section-title">Sign-off on documents</h2>
+            <p className="hint !mt-0.5">Your own closing words, for example “Yours sincerely,” or “Best regards,”. Write {'{company}'} where your company’s name should go. Leave a box empty to use the example shown in it.</p>
+            <Field label="HR letters" htmlFor="sign_off_letter" className="mt-3" hint="Printed above the signature on offer, experience and other letters. The first line is normal, the next lines are bold.">
+              <textarea id="sign_off_letter" className="input py-2.5 min-h-[72px]" maxLength={300} value={s.sign_off_letter || ''} onChange={set('sign_off_letter')} placeholder={SIGN_OFF_DEFAULTS.letter} />
+            </Field>
+            <Field label="Payslip emails" htmlFor="sign_off_email" className="mt-3" hint="The last lines of the email that sends each payslip.">
+              <textarea id="sign_off_email" className="input py-2.5 min-h-[72px]" maxLength={300} value={s.sign_off_email || ''} onChange={set('sign_off_email')} placeholder={SIGN_OFF_DEFAULTS.email} />
+            </Field>
+            <TextInput label="Note at the bottom of salary slips" name="sign_off_payslip" className="mt-3" maxLength={160} value={s.sign_off_payslip || ''} onChange={set('sign_off_payslip')} placeholder={SIGN_OFF_DEFAULTS.payslip} />
           </div>
           <div className="pt-5 border-t border-line/70">
             <h2 className="section-title">On-boarding email</h2>

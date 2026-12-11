@@ -12,6 +12,7 @@ A **new installation** runs these in the Supabase SQL Editor, one after the othe
 8. `2026-12-12_kyc_audit.sql` (bank, UAN and ESIC details on employees; audit log)
 9. `2026-12-12_billing.sql` (offline GST billing, free trial, read-only lock when a plan runs out)
 10. `2026-12-12_tenant_login.sql` (sign-in page finds the company from the email; neutral defaults)
+11. `2026-12-12_signoff_own_login.sql` (each company's own sign-off on documents; "own sign-in page" as a package extra)
 
 Then add the first user with role `admin` and the HRMS owner (see the setup guide).
 
@@ -25,3 +26,6 @@ applied to the test copy (hrms-development), and applied to the live database on
 A copy of the live database from just before is in the schema `backup_20261212`.
 To undo: run tenant_login_UNDO, billing_UNDO, kyc_audit_UNDO, attendance_rules_UNDO (in that order),
 then revert commit 2f7f367 on main.
+
+Step 11 tested on 12 Dec 2026 with `supabase/tests/50_signoff_own_login.sql` (`npm run test:sql`), and its
+UNDO checked to put the three functions back exactly as they were. To undo: run signoff_own_login_UNDO.

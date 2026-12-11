@@ -5,7 +5,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  # Daily rebuild so a logo or app name changed in Settings → Branding reaches the install icon.
+  # Daily rebuild as a safety net. The "Update app icon" workflow also rebuilds within
+  # about 15 minutes whenever the owner changes the product name or logo.
   schedule:
     - cron: '43 0 * * *'   # 06:13 IST
 

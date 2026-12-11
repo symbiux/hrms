@@ -41,9 +41,11 @@ export function BrandProvider({ children }) {
     if (hasLink || !brand.fromAccount) reload();
   }, [reload]); // eslint-disable-line react-hooks/exhaustive-deps -- only when the app first opens
   useEffect(() => { document.title = brand.name; }, [brand.name]);
-  // Browser-tab and home-screen icons follow the uploaded logo (default icons when there is none).
+  // The browser-tab icon follows the company's logo. The home-screen icon (apple-touch-icon
+  // and the manifest) is left alone: the installed app always shows the HRMS product's
+  // own name and logo, which the build writes in (scripts/brand-assets.mjs).
   useEffect(() => {
-    for (const link of document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]')) {
+    for (const link of document.querySelectorAll('link[rel~="icon"]')) {
       if (!link.dataset.defaultHref) link.dataset.defaultHref = link.getAttribute('href');
       if (brand.logo) { link.setAttribute('href', brand.logo); link.removeAttribute('type'); link.removeAttribute('sizes'); }
       else link.setAttribute('href', link.dataset.defaultHref);
