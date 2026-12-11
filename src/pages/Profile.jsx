@@ -12,6 +12,7 @@ import { api, friendlyError, IS_DEMO } from '../data/api.js';
 import { fmtDate } from '../lib/dates.js';
 import { maskAadhaar } from '../lib/validate.js';
 import { inr } from '../lib/money.js';
+import { isHrRole, roleLabel } from '../lib/roles.js';
 
 export default function Profile() {
   const { me, theme, setTheme, signOut } = useApp();
@@ -56,7 +57,7 @@ export default function Profile() {
         <Avatar name={me.full_name} size={64} />
         <div className="min-w-0">
           <div className="font-display font-extrabold text-xl">{me.full_name}</div>
-          <div className="text-muted">{me.designation}{me.role === 'hr' && ' · HR'}</div>
+          <div className="text-muted">{me.designation}{isHrRole(me.role) && ` · ${roleLabel(me.role)}`}</div>
         </div>
       </section>
 

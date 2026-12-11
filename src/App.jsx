@@ -18,6 +18,7 @@ import Policies from './pages/Policies.jsx';
 import { DEFAULT_SETTINGS } from './lib/attendance.js';
 import { useTheme } from './components/hooks.js';
 import { BrandProvider, useBrand } from './components/Brand.jsx';
+import { isHrRole } from './lib/roles.js';
 
 const Today = lazy(() => import('./pages/admin/Today.jsx'));
 const Employees = lazy(() => import('./pages/admin/Employees.jsx'));
@@ -85,7 +86,7 @@ function Shell({ initialRecovery, initialAuthError }) {
   useEffect(() => { if (session) loadBase(); }, [session?.user?.id, loadBase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const refreshPending = useCallback(() => {
-    if (base?.me?.role !== 'hr') return;
+    if (!isHrRole(base?.me?.role)) return;
     api.listLeaves().then((l) => setPending(l.filter((x) => x.status === 'pending').length)).catch(() => {});
   }, [base?.me?.role]);
   useEffect(() => { refreshPending(); }, [refreshPending]);
@@ -102,7 +103,7 @@ function Shell({ initialRecovery, initialAuthError }) {
   if (!session) return <Login onStartReset={(r) => setRecovery(r)} />;
   if (!base) return <Splash />;
   if (!base.me) return <NotLinked onSignOut={signOut} />;
-  const isHr = base.me.role === 'hr';
+  const isHr = isHrRole(base.me.role); // HR and the admin both get the HR desk
   const hr = (el) => (isHr ? <Suspense fallback={<PageSkeleton />}>{el}</Suspense> : <Navigate to="/" replace />);
 
   return (

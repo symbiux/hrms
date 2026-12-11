@@ -5,6 +5,7 @@ import Logo from './Logo.jsx';
 import { Avatar } from './ui.jsx';
 import { useApp } from './AppContext.jsx';
 import { IS_DEMO } from '../data/api.js';
+import { isHrRole, roleLabel } from '../lib/roles.js';
 
 export const ME_NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
@@ -42,7 +43,7 @@ function SideLink({ item, badge }) {
 }
 
 function Sidebar({ me, pending, onSignOut }) {
-  const isHr = me?.role === 'hr';
+  const isHr = isHrRole(me?.role); // HR and the admin both see the HR desk
   return (
     <aside className="hidden lg:flex fixed inset-y-0 left-0 w-[264px] flex-col bg-navy text-white z-30">
       <NavLink to="/" className="block px-5 pt-6 pb-5 rounded-xl" aria-label="Home" title="Go to Home"><Logo light size={36} /></NavLink>
@@ -60,7 +61,7 @@ function Sidebar({ me, pending, onSignOut }) {
           <Avatar name={me?.full_name} size={36} />
           <div className="flex-1 min-w-0">
             <div className="text-sm font-semibold truncate">{me?.full_name}</div>
-            <div className="text-xs text-white/50 truncate">{isHr ? 'HR' : me?.designation}</div>
+            <div className="text-xs text-white/50 truncate">{isHr ? roleLabel(me?.role) : me?.designation}</div>
           </div>
           <button onClick={onSignOut} className="btn-icon !text-white/60 hover:!text-white hover:!bg-white/10" aria-label="Sign out" title="Sign out"><LogOut className="w-[18px] h-[18px]" /></button>
         </div>
@@ -70,7 +71,7 @@ function Sidebar({ me, pending, onSignOut }) {
 }
 
 function TabBar({ me }) {
-  const isHr = me?.role === 'hr';
+  const isHr = isHrRole(me?.role); // HR and the admin both see the HR desk
   const tabs = isHr
     ? [ME_NAV[0], { to: '/hr', label: 'HR desk', icon: Briefcase, match: '/hr' }, ME_NAV[2], ME_NAV[3], ME_NAV[5]]
     : ME_NAV.filter((n) => !n.hideTab);

@@ -75,7 +75,7 @@ export function parseEmployees(rows, existing = []) {
     d.dob = toISODate(d.dob); d.joining_date = toISODate(d.joining_date);
     d.monthly_salary = d.monthly_salary === '' ? '' : Number(String(d.monthly_salary).replace(/[,₹\s]/g, ''));
     d.opening_leave = Number(d.opening_leave || 0);
-    d.role = /^hr/i.test(String(d.role)) ? 'hr' : 'employee';
+    d.role = /^admin/i.test(String(d.role)) ? 'admin' : /^manager/i.test(String(d.role)) ? 'manager' : /^hr/i.test(String(d.role)) ? 'hr' : 'employee'; // only an admin's import can add hr/manager/admin; the database blocks it for others
     d.active = !/^(no|n|false|0|inactive)$/i.test(String(d.active).trim());
     const err = Object.values(validateEmployee(d));
     if (d.dob && !valid(d.dob)) err.push('Date of birth is not a real date.');

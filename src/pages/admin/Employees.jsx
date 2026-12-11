@@ -13,6 +13,7 @@ import { validateEmployee, maskAadhaar } from '../../lib/validate.js';
 import { saveWorkbook } from '../../components/download.js';
 import { inr } from '../../lib/money.js';
 import { fmtDate, todayIST } from '../../lib/dates.js';
+import { isAdminRole, roleLabel, ROLE_LABELS, ROLE_HINTS } from '../../lib/roles.js';
 
 const BLANK = { emp_code: '', full_name: '', email: '', mobile: '', dob: '', joining_date: todayIST(), aadhaar: '', pan: '', address: '', department: '', designation: '', monthly_salary: '', opening_leave: 0, role: 'employee', active: true };
 
@@ -63,8 +64,9 @@ function EmployeeForm({ open, initial, onClose, onSaved, existing, onWelcome }) 
         <TextInput label="Designation" name="designation" value={f.designation || ''} onChange={set('designation')} />
         <TextInput label="Address" name="address" value={f.address || ''} onChange={set('address')} className="sm:col-span-2" />
         <TextInput label="Opening paid leave balance" name="opening_leave" type="number" step="0.5" min="0" value={f.opening_leave} onChange={set('opening_leave')} hint="Days carried over from before go-live." />
-        <Select label="Role" name="role" value={f.role} onChange={set('role')} hint={f.role === 'hr' ? 'Can see and change everyone’s data.' : 'Sees only their own data.'}>
-          <option value="employee">Employee</option><option value="hr">HR</option>
+        {/* Only the admin can change roles; for HR the box is shown but locked (the database blocks it too). */}
+        <Select label="Role" name="role" value={f.role} onChange={set('role')} disabled={!isAdminRole(me?.role)} hint={isAdminRole(me?.role) ? ROLE_HINTS[f.role] : `${ROLE_HINTS[f.role] || ''} Only an admin can change roles.`}>
+          {Object.entries(ROLE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </Select>
         <div className="sm:col-span-2 rounded-2xl bg-surface-2 px-4 py-1">
           <Toggle checked={f.active} onChange={set('active')} label="Active" hint="Inactive employees can’t sign in and get no payslip." />
@@ -117,7 +119,7 @@ export default function Employees() {
               <tbody className="divide-y divide-line/60">
                 {list.map((e) => (
                   <tr key={e.id} className="hover:bg-surface-2 cursor-pointer" onClick={() => setEdit(e)}>
-                    <td className="px-5 py-3"><div className="flex items-center gap-3"><Avatar name={e.full_name} size={36} /><div className="min-w-0"><div className="font-medium flex items-center gap-2">{e.full_name}{e.role === 'hr' && <span className="pill bg-cobalt-50 text-cobalt dark:bg-cobalt/15 dark:text-cobalt-300 !py-0.5">HR</span>}{!e.active && <span className="pill bg-ink/5 text-muted !py-0.5">Inactive</span>}</div><div className="text-[13px] text-muted">{e.emp_code} · {e.email}</div></div></div></td>
+                    <td className="px-5 py-3"><div className="flex items-center gap-3"><Avatar name={e.full_name} size={36} /><div className="min-w-0"><div className="font-medium flex items-center gap-2">{e.full_name}{e.role !== 'employee' && <span className="pill bg-cobalt-50 text-cobalt dark:bg-cobalt/15 dark:text-cobalt-300 !py-0.5">{roleLabel(e.role)}</span>}{!e.active && <span className="pill bg-ink/5 text-muted !py-0.5">Inactive</span>}</div><div className="text-[13px] text-muted">{e.emp_code} · {e.email}</div></div></div></td>
                     <td className="px-3"><div>{e.department || '—'}</div><div className="text-[13px] text-muted">{e.designation}</div></td>
                     <td className="px-3 num whitespace-nowrap">{fmtDate(e.joining_date)}</td>
                     <td className="px-3 num text-muted whitespace-nowrap">{maskAadhaar(e.aadhaar)}</td>
@@ -131,7 +133,7 @@ export default function Employees() {
               {list.map((e) => (
                 <li key={e.id}><button className="w-full flex items-center gap-3 px-4 py-3 text-left min-h-[64px]" onClick={() => setEdit(e)}>
                   <Avatar name={e.full_name} size={40} />
-                  <div className="flex-1 min-w-0"><div className="font-medium truncate">{e.full_name}{e.role === 'hr' && <span className="text-cobalt text-[13px] ml-1.5">HR</span>}</div><div className="text-[13px] text-muted truncate">{e.emp_code} · {e.designation || e.department}</div></div>
+                  <div className="flex-1 min-w-0"><div className="font-medium truncate">{e.full_name}{e.role !== 'employee' && <span className="text-cobalt text-[13px] ml-1.5">{roleLabel(e.role)}</span>}</div><div className="text-[13px] text-muted truncate">{e.emp_code} · {e.designation || e.department}</div></div>
                   <ChevronRight className="w-5 h-5 text-muted" />
                 </button></li>
               ))}
@@ -142,7 +144,7 @@ export default function Employees() {
       <ImportDialog open={imp} onClose={() => setImp(false)} title="Import employees" subtitle="Add many employees at once from an Excel file. Each can then create a login with their work email." noun="employee"
         templateName="Employee-import-template.xlsx" makeTemplate={async () => importers.employeeTemplate()}
         parse={(rows) => importers.parseEmployees(rows, emps.data || [])}
-        columns={[{ label: 'ID', get: (d) => d.emp_code }, { label: 'Name', get: (d) => d.full_name }, { label: 'Email', get: (d) => d.email }, { label: 'Joined', get: (d) => d.joining_date && fmtDate(d.joining_date) }, { label: 'Salary', get: (d) => d.monthly_salary !== '' && inr(d.monthly_salary) }, { label: 'Role', get: (d) => (d.role === 'hr' ? 'HR' : 'Employee') }]}
+        columns={[{ label: 'ID', get: (d) => d.emp_code }, { label: 'Name', get: (d) => d.full_name }, { label: 'Email', get: (d) => d.email }, { label: 'Joined', get: (d) => d.joining_date && fmtDate(d.joining_date) }, { label: 'Salary', get: (d) => d.monthly_salary !== '' && inr(d.monthly_salary) }, { label: 'Role', get: (d) => roleLabel(d.role) }]}
         importRows={async (list) => { let n = 0; try { for (const e of list) { await api.saveEmployee(e); n++; } } finally { emps.reload(); } return n; }} />
       {edit && <EmployeeForm open={!!edit} initial={edit} existing={emps.data || []} onClose={() => setEdit(null)} onSaved={emps.reload} onWelcome={setWelcome} />}
       {welcome && <OnboardingEmail employee={welcome} onClose={() => setWelcome(null)} />}

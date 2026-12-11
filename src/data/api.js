@@ -8,6 +8,7 @@ import { nearestOffice, fmtDistance } from '../lib/geo.js';
 import { validateLeaveRequest, leaveSummary } from '../lib/leave.js';
 import { buildPayslip } from '../lib/payroll.js';
 import { lateCheck } from '../lib/late.js';
+import { isHrRole } from '../lib/roles.js';
 
 const env = import.meta.env;
 // GitHub secrets (VITE_*) win when set; otherwise hrms/.env (NEXT_PUBLIC_*) is used.
@@ -175,7 +176,7 @@ function demoApi() {
   const emit = (ev) => listeners.forEach((cb) => cb(ev, api.sessionObj()));
   const uid = () => { try { return localStorage.getItem(SESSION); } catch { return null; } };
   const me = () => db.employees.find((e) => e.id === uid());
-  const isHr = () => me()?.role === 'hr';
+  const isHr = () => isHrRole(me()?.role); // demo mode: admin counts as HR too
   const requireHr = () => { if (!isHr()) throw new DemoError('Only HR can make this change.'); };
   const clone = (x) => JSON.parse(JSON.stringify(x));
 

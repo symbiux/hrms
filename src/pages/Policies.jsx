@@ -7,6 +7,7 @@ import { PageHeader, ErrorNote, SkeletonRows, EmptyState, TextInput, Select, Tog
 import Modal from '../components/Modal.jsx';
 import { api, friendlyError } from '../data/api.js';
 import { fmtDate } from '../lib/dates.js';
+import { isHrRole } from '../lib/roles.js';
 
 export const POLICY_CATEGORIES = ['Company rules & regulations', 'Data confidentiality', 'Employee guidelines', 'Working policies', 'Complaint & grievance policy', 'On-boarding documents', 'Other'];
 const size = (b) => (b == null ? '' : b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
@@ -54,7 +55,7 @@ function DocForm({ doc, onClose, onSaved }) {
 export default function Policies() {
   const { me } = useApp();
   const toast = useToast();
-  const isHr = me.role === 'hr';
+  const isHr = isHrRole(me.role); // HR and the admin can upload and edit documents
   const docs = useAsync(() => api.listCompanyDocs(), []);
   const [edit, setEdit] = useState(null);
   const groups = POLICY_CATEGORIES.map((c) => [c, (docs.data || []).filter((d) => d.category === c)]).filter(([, l]) => l.length);

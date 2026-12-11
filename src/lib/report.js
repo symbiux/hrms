@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx';
 import { STATUS } from './attendance.js';
 import { dayName, fmtTime, fmtDate, monthLabel } from './dates.js';
 import { dayRemarks, lateNote } from './reportPdf.js';
+import { roleLabel } from './roles.js';
 
 const hm = (t) => { const [h, m] = String(t || '10:00').split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m || 0).padStart(2, '0')} ${h >= 12 ? 'pm' : 'am'}`; };
 
@@ -60,7 +61,7 @@ export function employeesWorkbook(employees) {
     'Date of birth': e.dob || '', 'Joining date': e.joining_date || '', Aadhaar: e.aadhaar || '', PAN: e.pan || '',
     Address: e.address || '', Department: e.department || '', Designation: e.designation || '',
     'Monthly salary': Number(e.monthly_salary || 0), 'Opening paid leave': Number(e.opening_leave || 0),
-    Role: e.role === 'hr' ? 'HR' : 'Employee', Active: e.active ? 'Yes' : 'No',
+    Role: roleLabel(e.role), Active: e.active ? 'Yes' : 'No',
   }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, sheet(rows, { 'Full name': 24, 'Work email': 30, Address: 40 }), 'Employees');
