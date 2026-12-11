@@ -5,8 +5,8 @@
 //
 // Environment:
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY   database (service role bypasses RLS)
-//   SMTP_USER, SMTP_PASS                      Microsoft 365 mailbox used to send
-//   MAIL_FROM        optional "From" address (defaults to SMTP_USER; needs Send As rights)
+//   RESEND_API_KEY + MAIL_FROM                Resend (preferred), MAIL_FROM on a verified domain
+//   SMTP_USER, SMTP_PASS                      or Microsoft 365 SMTP (MAIL_FROM optional, needs Send As rights)
 //   MONTH            optional YYYY-MM (defaults to last month, India time)
 //   EMPLOYEE_ID      optional employee ID (e.g. PC002) to run for one person
 //   RESEND=true      email again even if this month's slip was already emailed
@@ -21,6 +21,7 @@ import { buildPayslip } from '../src/lib/payroll.js';
 import { payslipPdf, payslipFileName, PRODUCT_NAME } from '../src/lib/payslipPdf.js';
 import { todayIST, monthOf, prevMonth, monthStart, monthEnd, monthLabel } from '../src/lib/dates.js';
 import { DEFAULT_SETTINGS } from '../src/lib/attendance.js';
+import { makeTransport } from './mail-transport.mjs';
 import { companyHead } from '../src/lib/pdfCommon.js';
 import { leavePdf } from '../src/lib/reportPdf.js';
 import { leaveSummary, leaveLedger } from '../src/lib/leave.js';
@@ -95,17 +96,12 @@ async function loadDemo() {
 
 // ------------------------------------------------------------------ email
 async function makeMailer() {
-  if (!env.SMTP_USER || !env.SMTP_PASS) fail('SMTP_USER and SMTP_PASS are required to send email. Add them as GitHub secrets, or run with DRY_RUN=true.');
-  const nodemailer = (await import('nodemailer')).default;
-  const t = nodemailer.createTransport({
-    host: 'smtp.office365.com', port: 587, secure: false, requireTLS: true,
-    auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
-    tls: { minVersion: 'TLSv1.2' },
-  });
+  const t = await makeTransport(env);
+  if (!t) fail('No email service set up: add the RESEND_API_KEY secret (or SMTP_USER and SMTP_PASS), or run with DRY_RUN=true.');
   try { await t.verify(); } catch (e) {
-    fail(`Could not sign in to smtp.office365.com as ${env.SMTP_USER}: ${e.message}\n` +
-      '  • Check SMTP_USER / SMTP_PASS.\n  • In Microsoft 365 admin → Users → this mailbox → Mail → Manage email apps, tick "Authenticated SMTP".\n' +
-      '  • If the account uses MFA, create an app password or use a mailbox without MFA for sending.');
+    fail(`${t.name} refused to send: ${e.message}\n` + (t.name === 'Resend'
+      ? '  • Check the RESEND_API_KEY secret and that MAIL_FROM is on a domain verified in Resend.'
+      : '  • Check SMTP_USER / SMTP_PASS.\n  • In Microsoft 365 admin → Users → this mailbox → Mail → Manage email apps, tick "Authenticated SMTP".'));
   }
   return t;
 }
@@ -179,7 +175,6 @@ if (!people.length) fail('No active employees to pay for this month.');
 
 const already = new Map(db.payslips.map((p) => [p.employee_id, p]));
 const mailer = DRY ? null : await makeMailer();
-const from = env.MAIL_FROM || env.SMTP_USER;
 if (DRY) await mkdir(OUT, { recursive: true });
 
 const results = [];
@@ -209,9 +204,9 @@ for (const emp of people) {
     if (sentCount > 0) await sleep(GAP_MS);
     const { text, html } = emailBody(slip, settings, APP, EMAIL_LH);
     try {
-      await mailer.sendMail({
-        from: { name: APP, address: from },
-        to: { name: emp.full_name, address: emp.email },
+      await mailer.send({
+        fromName: APP, to: emp.email, toName: emp.full_name,
+        idempotencyKey: `payslip-${emp.id}-${MONTH}${RESEND ? `-resend-${Date.now()}` : ''}`,
         replyTo: settings.hr_email || undefined,
         subject: `${APP} — Salary slip for ${monthLabel(MONTH)}`,
         text, html,

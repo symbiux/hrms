@@ -84,6 +84,7 @@ In this repository on GitHub, open **Settings → Secrets and variables → Acti
 | `SUPABASE_URL` | Project URL from Supabase (used by the monthly payslip job) |
 | `SUPABASE_ANON_KEY` | optional — the web app already reads the URL and publishable key from `.env`; set this only to override it |
 | `SUPABASE_SERVICE_ROLE_KEY` | service_role key |
+| `RESEND_API_KEY` | **recommended:** a Resend sending-only API key for `mail.perpetualinv.com` (then `SMTP_USER`/`SMTP_PASS` aren't needed, and add the variable `MAIL_FROM` = `hr@mail.perpetualinv.com`) |
 | `SMTP_USER` | the careers mailbox address, e.g. `careers@perpetualcapital.in` |
 | `SMTP_PASS` | that mailbox's password (or app password) |
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// Sends the emails the app queues in the `outbox` table, through Microsoft 365 SMTP.
+// Sends the emails the app queues in the `outbox` table, through Resend (RESEND_API_KEY) or Microsoft 365 SMTP.
 //   kind 'email'    → { to, to_name, subject, text, html, attachments: [{ bucket, path, filename }] }
 //   kind 'payslips' → { month, employee_code?, resend? }  (runs scripts/payslips.mjs)
 // Runs every 10 minutes from .github/workflows/mailer.yml.
-// Env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SMTP_USER, SMTP_PASS, MAIL_FROM (optional).
+// Env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and RESEND_API_KEY + MAIL_FROM, or SMTP_USER + SMTP_PASS.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createClient } from '@supabase/supabase-js';
-import nodemailer from 'nodemailer';
+import { makeTransport } from './mail-transport.mjs';
 import { wrapWithLetterhead } from '../src/lib/emailLetterhead.js';
 
 const env = process.env;
@@ -20,27 +20,27 @@ const sb = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth:
 const { data: jobs, error } = await sb.from('outbox').select('*').eq('status', 'queued').order('created_at').limit(25);
 if (error) { console.error('✖', error.message); process.exit(1); }
 if (!jobs.length) { console.log('Nothing to send.'); process.exit(0); }
-if (!env.SMTP_USER || !env.SMTP_PASS) { console.error('✖ Emails are NOT being sent: add the SMTP_USER and SMTP_PASS secrets (README → Step 4).'); process.exit(1); }
+const mailer = await makeTransport(env);
+if (!mailer) { console.error('✖ Emails are NOT being sent: add the RESEND_API_KEY secret (or SMTP_USER and SMTP_PASS) — README → Step 4.'); process.exit(1); }
 
 const { data: settings } = await sb.from('settings').select('*').eq('id', 1).single();
 const app = settings?.app_name || 'Perpetual Capital HRMS';
 // The company letterhead HR uploaded (if any): its pictures go at the top and bottom of every email.
 const { data: lh } = await sb.from('letterheads').select('template').eq('id', 1).maybeSingle(); // no table yet → no letterhead
 const letterhead = lh?.template || null;
-const mailer = nodemailer.createTransport({ host: 'smtp.office365.com', port: 587, secure: false, requireTLS: true, auth: { user: env.SMTP_USER, pass: env.SMTP_PASS }, tls: { minVersion: 'TLSv1.2' } });
-// Sign in to Microsoft 365 first. If it refuses, stop with a plain message and leave every
-// email waiting, so they all go out on the first run after the sign-in is fixed.
+// Check the email service first. If it refuses, stop with a plain message and leave every
+// email waiting, so they all go out on the first run after it's fixed.
 try { await mailer.verify(); } catch (e) {
-  console.log(`::error::Microsoft 365 refused to sign in as ${env.SMTP_USER} (${e.responseCode || e.code || 'error'}). ` +
-    'No email was sent; they all stay waiting. Fix: README → Step 6 (turn on Authenticated SMTP for this mailbox, ' +
-    'check the password in the SMTP_PASS setting, or ask IT to allow SMTP sign-in if security defaults are on).');
+  console.log(`::error::${mailer.name} refused to send (${e.responseCode || e.code || e.message}). No email was sent; they all stay waiting. ` +
+    (mailer.name === 'Resend' ? 'Fix: check the RESEND_API_KEY secret, and that MAIL_FROM is on a domain verified in Resend.'
+      : 'Fix: README → Step 6 (turn on Authenticated SMTP for this mailbox, check SMTP_PASS, or ask IT to allow SMTP sign-in).'));
   process.exit(1);
 }
 const mark = (id, patch) => sb.from('outbox').update(patch).eq('id', id);
 
 // Attachments: only company documents that HR uploaded in Policies can be attached, picked by
 // their storage path. Anything else (another bucket, an address proof, a made-up path) is refused,
-// so an email can never carry a file it shouldn't. Microsoft 365 refuses very large emails.
+// so an email can never carry a file it shouldn't. Very large emails are refused.
 const MAX_ATTACH = 20 * 1024 * 1024;
 const { data: companyDocs } = await sb.from('company_documents').select('file_path, file_name');
 const allowedDocs = new Map((companyDocs || []).map((d) => [d.file_path, d.file_name]));
@@ -53,7 +53,7 @@ async function loadAttachments(list) {
     if (e) throw new Error(`Attachment ${a.filename} couldn't be read: ${e.message}. It may have been removed from Policies.`);
     const content = Buffer.from(await data.arrayBuffer());
     total += content.length;
-    if (total > MAX_ATTACH) throw new Error('The attachments add up to more than 20 MB, which Microsoft 365 may refuse. Send fewer documents.');
+    if (total > MAX_ATTACH) throw new Error('The attachments add up to more than 20 MB, which may be refused. Send fewer documents.');
     out.push({ filename: allowedDocs.get(a.path) || a.filename, content });
   }
   return out;
@@ -78,12 +78,11 @@ for (const job of jobs) {
       await checkRecipient(p);
       const attachments = await loadAttachments(p.attachments);
       const branded = p.html ? wrapWithLetterhead(p.html, letterhead) : { html: p.html, attachments: [] };
-      await mailer.sendMail({
-        from: { name: p.app_name || app, address: env.MAIL_FROM || env.SMTP_USER },
-        to: p.to_name ? { name: p.to_name, address: p.to } : p.to,
+      const msgId = await mailer.send({
+        fromName: p.app_name || app, to: p.to, toName: p.to_name, idempotencyKey: `outbox-${job.id}`,
         replyTo: settings?.hr_email || undefined, subject: p.subject, text: p.text, html: branded.html, attachments: [...attachments, ...branded.attachments],
       });
-      console.log(`✓ #${job.id} email to ${p.to}${attachments.length ? ` with ${attachments.map((a) => a.filename).join(', ')}` : ''}`);
+      console.log(`✓ #${job.id} email to ${p.to} (${mailer.name} ${msgId})${attachments.length ? ` with ${attachments.map((a) => a.filename).join(', ')}` : ''}`);
     } else if (job.kind === 'payslips') {
       const p = job.payload;
       // HR may press "Email" more than once before the mailer runs; send each request only once.

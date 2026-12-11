@@ -116,6 +116,11 @@ React 19 + Vite 6, Tailwind 3, Framer Motion, Recharts, lucide-react, HashRouter
 - **In-app document viewer** (`src/components/DocViewer.jsx`): PDFs drawn page by page with pdf.js (legacy build, for older Android), Word via `src/lib/docxHtml.js`, Excel via SheetJS, pictures. Used by Policies, Payslips, Payroll preview, HR letters and the letterhead preview. Download and Share go through `src/components/download.js`.
 - **Android app later:** keep business rules in `src/lib/` and the database, and file saving/sharing in `download.js`. The plan is to wrap this same web app with Capacitor, so a change to the code changes the website and the Android app together. See README → "Android app".
 
+## Email via Resend (Dec 2026)
+- `scripts/mail-transport.mjs` is used by `payslips.mjs` and `mailer.mjs`. With the `RESEND_API_KEY` secret it sends through Resend (official `resend` SDK, idempotency keys `payslip-<employee>-<month>` and `outbox-<id>`, retries on 429/5xx, letterhead images inline). Otherwise it falls back to Microsoft 365 SMTP.
+- Plan: domain `mail.perpetualinv.com` (DNS at Wix), sender `Perpetual Capital HRMS <hr@mail.perpetualinv.com>` (GitHub variable `MAIL_FROM` = `hr@mail.perpetualinv.com`). The app gets a sending-only key restricted to that domain. Supabase Auth emails (sign-up, reset) should use Resend SMTP: host `smtp.resend.com`, port 465, user `resend`.
+- Setup guide followed: https://resend.com/setup.md
+
 ## Still to do (owner actions)
 1. Supabase → Authentication → URL Configuration: Site URL and Redirect URL = `https://adinathperpetual.github.io/hrms/`. It is still the default `localhost:3000`, so emailed links go to localhost.
 2. Supabase → Authentication → Emails → Reset Password: paste `supabase/email-templates/reset-password.html` (subject "Reset your Perpetual Capital HRMS password").
