@@ -16,11 +16,24 @@ export async function pdfjs() {
   return lib;
 }
 
-/** Opens a PDF from bytes. Remember to call .destroy() on the result when done. */
+/** Opens a PDF from bytes. Remember to call closePdf() on the result when done. */
 export async function openPdf(bytes) {
   const { getDocument } = await pdfjs();
   // pdf.js takes ownership of the buffer it is given, so pass a copy
   return getDocument({ data: new Uint8Array(bytes).slice(), isEvalSupported: false }).promise;
+}
+
+/**
+ * Closes a PDF opened with openPdf and frees its memory. Safe to call with nothing, twice,
+ * or while the PDF is still being drawn. (Newer pdf.js versions have no .destroy() on the
+ * document itself; calling it crashed the whole page, so always close PDFs through here.)
+ */
+export function closePdf(pdf) {
+  try {
+    const task = pdf?.loadingTask;
+    const done = task?.destroy ? task.destroy() : pdf?.destroy?.();
+    done?.catch?.(() => {});
+  } catch { /* already closed: nothing to do */ }
 }
 
 /**

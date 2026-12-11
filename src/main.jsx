@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App.jsx';
+import CrashScreen from './components/CrashScreen.jsx';
 import { api } from './data/api.js';
 
 // Supabase puts recovery / confirmation tokens in the URL hash, which HashRouter also uses.
@@ -27,7 +28,7 @@ boot().finally(() => {
     window.history.replaceState(null, '', window.location.pathname + window.location.search + '#/');
   }
   createRoot(document.getElementById('root')).render(
-    <StrictMode><App initialRecovery={recovery} initialAuthError={authError ? decodeURIComponent(authError.replace(/\+/g, ' ')) : null} /></StrictMode>,
+    <StrictMode><CrashScreen><App initialRecovery={recovery} initialAuthError={authError ? decodeURIComponent(authError.replace(/\+/g, ' ')) : null} /></CrashScreen></StrictMode>,
   );
 });
 

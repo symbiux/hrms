@@ -36,12 +36,13 @@ export function DocPreview({ bytes, name, className = '' }) {
 
   useEffect(() => {
     if (!bytes) return undefined;
-    let cancelled = false, pdf = null, url = null;
+    let cancelled = false, pdf = null, url = null, close = null;
     setState({ status: 'loading' }); setSheet(0);
     (async () => {
       try {
         if (kind === 'pdf') {
-          const { openPdf, renderPage } = await import('../lib/pdfView.js');
+          const { openPdf, renderPage, closePdf } = await import('../lib/pdfView.js');
+          close = closePdf;
           pdf = await openPdf(bytes);
           const box = pagesRef.current;
           if (cancelled || !box) return;
@@ -72,7 +73,9 @@ export function DocPreview({ bytes, name, className = '' }) {
         } else setState({ status: 'other' });
       } catch (e) { if (!cancelled) setState({ status: 'error', error: e }); }
     })();
-    return () => { cancelled = true; pdf?.destroy(); if (url) URL.revokeObjectURL(url); };
+    // Runs when the file changes or the viewer closes. It must never throw: an error here
+    // would blank the whole app.
+    return () => { cancelled = true; if (pdf) close?.(pdf); if (url) URL.revokeObjectURL(url); };
   }, [bytes, kind]);
 
   if (!bytes) return <Skeleton className="h-[60dvh] rounded-xl" />;

@@ -5,7 +5,7 @@
 import { PDFDocument } from 'pdf-lib';
 import { parseDocxLetterhead } from './docxLetterhead.js';
 import { drawTemplate, templateArea } from './letterheadDraw.js';
-import { openPdf, renderPage } from './pdfView.js';
+import { openPdf, renderPage, closePdf } from './pdfView.js';
 import { A4 } from './pdfCommon.js';
 
 const MAX_SIDE = 1800;          // pictures are shrunk to at most this many pixels across
@@ -93,7 +93,7 @@ export async function emailStrips(tpl) {
     const headEnd = Math.min(band.top + 8, (A4[1] - area.top) * k);
     const footStart = Math.max(band.bottom - 8, (A4[1] - area.bottom) * k);
     return { header: band.top > 0 ? cut(0, Math.max(headEnd, band.top)) : null, footer: band.bottom < band.height ? cut(Math.min(footStart, band.bottom), band.height) : null, width: 600 };
-  } finally { pdf.destroy(); }
+  } finally { closePdf(pdf); }
 }
 
 /**
@@ -133,7 +133,7 @@ async function readPdfLetterhead(buf) {
   // Find the printed top and bottom from a picture of the page
   const pdf = await openPdf(bytes);
   let band;
-  try { band = findBands(await renderPage(pdf, 1, 600, { scale: 600 / width })); } finally { pdf.destroy(); }
+  try { band = findBands(await renderPage(pdf, 1, 600, { scale: 600 / width })); } finally { closePdf(pdf); }
   const k = height / band.height;
   const top = Math.round(Math.max(56, band.top * k + 14));
   const bottom = Math.round(Math.max(48, (band.height - band.bottom) * k + 14));

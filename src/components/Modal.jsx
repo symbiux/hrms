@@ -10,12 +10,16 @@ export default function Modal({ open, onClose, title, subtitle, children, footer
   const reduce = useReducedMotion();
   const panel = useRef(null);
   const lastFocus = useRef(null);
+  // Keep the latest onClose without re-running the effect below on every redraw
+  // (re-running it moved the keyboard focus back to the first field each time).
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
 
   useEffect(() => {
     if (!open) return undefined;
     lastFocus.current = document.activeElement;
     const onKey = (e) => {
-      if (e.key === 'Escape') onClose?.();
+      if (e.key === 'Escape') closeRef.current?.();
       if (e.key === 'Tab' && panel.current) { // keep focus inside the dialog
         const f = panel.current.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
         if (!f.length) return;
@@ -28,7 +32,7 @@ export default function Modal({ open, onClose, title, subtitle, children, footer
     const prev = document.body.style.overflow; document.body.style.overflow = 'hidden';
     setTimeout(() => panel.current?.querySelector('input, select, textarea, button:not([data-close])')?.focus({ preventScroll: true }), 60);
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = prev; lastFocus.current?.focus?.(); };
-  }, [open, onClose]);
+  }, [open]);
 
   const variants = sheet
     ? { hidden: { y: '100%' }, shown: { y: 0 } }
