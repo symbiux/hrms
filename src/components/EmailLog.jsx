@@ -48,7 +48,7 @@ export default function EmailLog() {
       {stuck.length > 0 && (
         <div className="mx-5 my-2 rounded-2xl bg-absent/10 px-4 py-3 text-[14px] flex gap-2.5" role="alert">
           <AlertTriangle className="w-5 h-5 text-absent shrink-0 mt-0.5" />
-          <div><b>{stuck.length === 1 ? '1 email is' : `${stuck.length} emails are`} waiting and not going out.</b> The oldest has waited since {time(oldest.created_at)}. The email sender on GitHub needs its settings (README → Step 4). Once they're added, waiting emails go out on the next run.</div>
+          <div><b>{stuck.length === 1 ? '1 email is' : `${stuck.length} emails are`} waiting and not going out.</b> The oldest has waited since {time(oldest.created_at)}. The email sender can't send yet: check its settings on GitHub (README → Step 4) and that Microsoft 365 allows the mailbox to send (README → Step 6). Once fixed, waiting emails go out on the next run.</div>
         </div>
       )}
       {!box.data ? <div className="px-5 pb-5"><SkeletonRows rows={3} /></div> : rows.length === 0 ? (

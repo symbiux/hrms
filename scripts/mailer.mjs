@@ -28,7 +28,14 @@ const app = settings?.app_name || 'Perpetual Capital HRMS';
 const { data: lh } = await sb.from('letterheads').select('template').eq('id', 1).maybeSingle(); // no table yet → no letterhead
 const letterhead = lh?.template || null;
 const mailer = nodemailer.createTransport({ host: 'smtp.office365.com', port: 587, secure: false, requireTLS: true, auth: { user: env.SMTP_USER, pass: env.SMTP_PASS }, tls: { minVersion: 'TLSv1.2' } });
-await mailer.verify();
+// Sign in to Microsoft 365 first. If it refuses, stop with a plain message and leave every
+// email waiting, so they all go out on the first run after the sign-in is fixed.
+try { await mailer.verify(); } catch (e) {
+  console.log(`::error::Microsoft 365 refused to sign in as ${env.SMTP_USER} (${e.responseCode || e.code || 'error'}). ` +
+    'No email was sent; they all stay waiting. Fix: README → Step 6 (turn on Authenticated SMTP for this mailbox, ' +
+    'check the password in the SMTP_PASS setting, or ask IT to allow SMTP sign-in if security defaults are on).');
+  process.exit(1);
+}
 const mark = (id, patch) => sb.from('outbox').update(patch).eq('id', id);
 
 // Attachments: only company documents that HR uploaded in Policies can be attached, picked by
