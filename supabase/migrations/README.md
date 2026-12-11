@@ -21,4 +21,7 @@ applying that change, and take a backup first.
 Tested from an empty database in this order on 11 Dec 2026: `supabase/tests/10_tests.sql` and
 `supabase/tests/20_packages.sql` and `30_product_name.sql` all pass.
 Steps 7 to 10 tested on 12 Dec 2026 with `supabase/tests/40_attendance_rules.sql` (`npm run test:sql`),
-and applied to the test copy (hrms-development). Not applied to the live database yet.
+applied to the test copy (hrms-development), and applied to the live database on 12 Dec 2026.
+A copy of the live database from just before is in the schema `backup_20261212`.
+To undo: run tenant_login_UNDO, billing_UNDO, kyc_audit_UNDO, attendance_rules_UNDO (in that order),
+then revert commit 2f7f367 on main.
