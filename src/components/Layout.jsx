@@ -1,11 +1,17 @@
 import { NavLink, useOutlet, useLocation } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Home, CalendarDays, Plane, Wallet, UserRound, Sun, Users, Grid3x3, CheckSquare, Banknote, Settings, Briefcase, LogOut, FileText, BookOpen } from 'lucide-react';
+import { Home, CalendarDays, Plane, Wallet, UserRound, Sun, Users, Grid3x3, CheckSquare, Banknote, Settings, Briefcase, LogOut, FileText, BookOpen, Building2 } from 'lucide-react';
 import Logo from './Logo.jsx';
 import { Avatar } from './ui.jsx';
 import { useApp } from './AppContext.jsx';
 import { IS_DEMO } from '../data/api.js';
 import { isHrRole, roleLabel } from '../lib/roles.js';
+import { pageAllowed } from '../lib/features.js';
+
+// Menus show only the pages this company has switched on (see lib/features.js).
+const allowed = (features, list) => list.filter((n) => pageAllowed(features, n.to));
+// Shown only to the HRMS owner: the list of customer companies.
+const OWNER_LINK = { to: '/owner', label: 'Companies', icon: Building2 };
 
 export const ME_NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
@@ -43,16 +49,23 @@ function SideLink({ item, badge }) {
 }
 
 function Sidebar({ me, pending, onSignOut }) {
+  const { features, access } = useApp();
   const isHr = isHrRole(me?.role); // HR and the admin both see the HR desk
   return (
     <aside className="hidden lg:flex fixed inset-y-0 left-0 w-[264px] flex-col bg-navy text-white z-30">
       <NavLink to="/" className="block px-5 pt-6 pb-5 rounded-xl" aria-label="Home" title="Go to Home"><Logo light size={36} /></NavLink>
       <nav className="flex-1 overflow-y-auto px-3 pb-4 sidebar-scroll" aria-label="Main">
-        <div className="space-y-0.5">{ME_NAV.map((n) => <SideLink key={n.to} item={n} />)}</div>
+        <div className="space-y-0.5">{allowed(features, ME_NAV).map((n) => <SideLink key={n.to} item={n} />)}</div>
         {isHr && (
           <>
             <div className="mt-6 mb-2 px-3 text-[13px] text-white/40 font-medium">HR desk</div>
-            <div className="space-y-0.5">{HR_NAV.map((n) => <SideLink key={n.to} item={n} badge={n.to === '/hr/leave' ? pending : 0} />)}</div>
+            <div className="space-y-0.5">{allowed(features, HR_NAV).map((n) => <SideLink key={n.to} item={n} badge={n.to === '/hr/leave' ? pending : 0} />)}</div>
+          </>
+        )}
+        {access?.is_platform_admin && (
+          <>
+            <div className="mt-6 mb-2 px-3 text-[13px] text-white/40 font-medium">HRMS owner</div>
+            <div className="space-y-0.5"><SideLink item={OWNER_LINK} /></div>
           </>
         )}
       </nav>
@@ -71,10 +84,12 @@ function Sidebar({ me, pending, onSignOut }) {
 }
 
 function TabBar({ me }) {
+  const { features } = useApp();
   const isHr = isHrRole(me?.role); // HR and the admin both see the HR desk
-  const tabs = isHr
-    ? [ME_NAV[0], { to: '/hr', label: 'HR desk', icon: Briefcase, match: '/hr' }, ME_NAV[2], ME_NAV[3], ME_NAV[5]]
-    : ME_NAV.filter((n) => !n.hideTab);
+  const byPath = (to) => ME_NAV.find((n) => n.to === to);
+  const tabs = allowed(features, isHr
+    ? [byPath('/'), { to: '/hr', label: 'HR desk', icon: Briefcase, match: '/hr' }, byPath('/leave'), byPath('/payslips'), byPath('/profile')]
+    : ME_NAV.filter((n) => !n.hideTab));
   const { pathname } = useLocation();
   return (
     <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-surface/90 dark:bg-surface/90 backdrop-blur-xl border-t border-line/80 safe-bottom" aria-label="Main">
@@ -98,10 +113,11 @@ function TabBar({ me }) {
 /** Scrollable pill sub-navigation for HR screens on phones and tablets. */
 export function HrSubNav({ pending }) {
   const { pathname } = useLocation();
+  const { features } = useApp();
   return (
     <div className="lg:hidden -mx-4 sm:-mx-6 mb-4 px-4 sm:px-6 overflow-x-auto scrollbar-none">
       <div className="flex gap-1.5 w-max">
-        {HR_NAV.map((n) => {
+        {allowed(features, HR_NAV).map((n) => {
           const active = n.end ? pathname === n.to : pathname.startsWith(n.to);
           return (
             <NavLink key={n.to} to={n.to} end={n.end} className={`relative h-10 px-3.5 rounded-full text-sm font-medium flex items-center gap-1.5 ${active ? 'text-white' : 'text-muted bg-surface border border-line/70'}`}>

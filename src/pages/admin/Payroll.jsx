@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Download, Eye, Banknote, FileStack, Send, Mail } from 'lucide-react';
 import { useApp } from '../../components/AppContext.jsx';
+import { hasFeature } from '../../lib/features.js';
 import { useAsync } from '../../components/hooks.js';
 import { useToast } from '../../components/Toast.jsx';
 import { PageHeader, MonthSwitcher, ErrorNote, Skeleton, EmptyState, CountUp, Avatar } from '../../components/ui.jsx';
@@ -25,7 +26,8 @@ function MoneyInput({ value, onCommit, label }) {
 }
 
 export default function Payroll() {
-  const { settings, holidays } = useApp();
+  const { settings, holidays, features } = useApp();
+  const canEmail = hasFeature(features, 'payslip_emails'); // the company's package may not include payslip emails
   const toast = useToast();
   const brand = useBrand();
   const slipBrand = { ...brand, head: companyHead(settings, 'payslip') };
@@ -102,7 +104,7 @@ export default function Payroll() {
           {slips && <div className="text-white/60 text-[14px] num">{slips.length} people · {slips.reduce((a, s) => a + s.lop_days, 0)} loss-of-pay days{ym === monthOf(today) ? ' · month in progress' : ''}</div>}
           <div className="flex flex-wrap gap-2">
             <button className="btn bg-white text-navy hover:bg-white/90" onClick={generateAll} disabled={!slips?.length || !!gen}><Send className="w-4 h-4" />{gen === 'save' ? 'Generating…' : 'Generate all payslips'}</button>
-            <button className="btn border border-white/25 text-white hover:bg-white/10" onClick={() => emailAll()} disabled={!slips?.length}><Mail className="w-4 h-4" />Email payslips</button>
+            {canEmail && <button className="btn border border-white/25 text-white hover:bg-white/10" onClick={() => emailAll()} disabled={!slips?.length}><Mail className="w-4 h-4" />Email payslips</button>}
             <button className="btn border border-white/25 text-white hover:bg-white/10" onClick={downloadAll} disabled={!slips?.length || !!gen}><FileStack className="w-4 h-4" />{gen === 'pdf' ? 'Preparing…' : 'Download all (PDF)'}</button>
           </div>
         </div>
@@ -131,7 +133,7 @@ export default function Payroll() {
                       <td className="px-2 text-right"><MoneyInput label={`Travel expense for ${s.employee.full_name}`} value={s.earnings[3]?.amount || 0} onCommit={(v) => saveAdj(s, 'travel_expense', v)} /></td>
                       <td className="px-2 text-right"><MoneyInput label={`Other deduction for ${s.employee.full_name}`} value={s.deductions[1].amount} onCommit={(v) => saveAdj(s, 'other_deduction', v)} /></td>
                       <td className="px-3 text-right font-display font-bold text-[15px] whitespace-nowrap">{inr(s.net_pay)}</td>
-                      <td className="px-3 text-right whitespace-nowrap"><button className="btn-icon" onClick={() => emailAll(s.employee.id)} aria-label={`Email slip to ${s.employee.full_name}`} title="Email slip and leave report"><Mail className="w-5 h-5" /></button><button className="btn-icon" onClick={() => openPreview(s)} aria-label={`Preview slip for ${s.employee.full_name}`} title="Preview slip"><Eye className="w-5 h-5" /></button></td>
+                      <td className="px-3 text-right whitespace-nowrap">{canEmail && <button className="btn-icon" onClick={() => emailAll(s.employee.id)} aria-label={`Email slip to ${s.employee.full_name}`} title="Email slip and leave report"><Mail className="w-5 h-5" /></button>}<button className="btn-icon" onClick={() => openPreview(s)} aria-label={`Preview slip for ${s.employee.full_name}`} title="Preview slip"><Eye className="w-5 h-5" /></button></td>
                     </tr>
                   );
                 })}

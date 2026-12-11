@@ -8,7 +8,13 @@
 //   RESEND_API_KEY + MAIL_FROM                Resend (preferred), MAIL_FROM on a verified domain
 //   SMTP_USER, SMTP_PASS                      or Microsoft 365 SMTP (MAIL_FROM optional, needs Send As rights)
 //   MONTH            optional YYYY-MM (defaults to last month, India time)
-//   EMPLOYEE_ID      optional employee ID (e.g. PC002) to run for one person
+//   COMPANY          optional company short name (e.g. perpetual) to run for one company only
+//   EMPLOYEE_ID      optional employee ID (e.g. PC002) to run for one person (needs COMPANY when there are several companies)
+//
+// Several companies: the job runs once for each active company that has payroll switched on.
+// Each company is loaded on its own (its staff, settings, holidays and letterhead), so one
+// company's data never ends up in another company's slips. Companies with "Email payslips"
+// switched off get their slips saved in the app but not emailed.
 //   RESEND=true      email again even if this month's slip was already emailed
 //   DRY_RUN=true     write PDFs to OUT_DIR only — no database writes, no emails
 //   OUT_DIR          folder for dry-run PDFs (default ./payslips-out)
@@ -33,6 +39,7 @@ const flag = (v) => /^(1|true|yes)$/i.test(String(v || '').trim());
 const DRY = flag(env.DRY_RUN);
 const RESEND = flag(env.RESEND);
 const ONLY = (env.EMPLOYEE_ID || '').trim();
+const ONLY_COMPANY = (env.COMPANY || '').trim().toLowerCase();
 const MONTH = (env.MONTH || '').trim() || prevMonth(monthOf(todayIST()));
 const OUT = env.OUT_DIR || 'payslips-out';
 const GAP_MS = 2500;
@@ -46,9 +53,28 @@ const log = (...a) => console.log(...a);
 async function summary(md) { if (env.GITHUB_STEP_SUMMARY) await appendFile(env.GITHUB_STEP_SUMMARY, md + '\n'); }
 
 // ------------------------------------------------------------------ data
-async function loadFromSupabase() {
-  const { createClient } = await import('@supabase/supabase-js');
-  const sb = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+let sbClient;
+async function client() {
+  if (!sbClient) {
+    const { createClient } = await import('@supabase/supabase-js');
+    sbClient = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  }
+  return sbClient;
+}
+
+// The companies to run for. Before the multi-company change there is no companies
+// table: then there is one company, and `null` means "everything in the database".
+async function listCompanies() {
+  const sb = await client();
+  const { data, error } = await sb.from('companies').select('id, name, code, status, features, is_default').order('is_default', { ascending: false }).order('name');
+  if (error) return [null];
+  return data;
+}
+
+async function loadFromSupabase(company) {
+  const sb = await client();
+  // Every read is limited to this company (the server key can see all companies).
+  const mine = (q) => (company ? q.eq('company_id', company.id) : q);
   const all = async (build) => {
     const out = [];
     for (let from = 0; ; from += 1000) {
@@ -59,17 +85,18 @@ async function loadFromSupabase() {
     }
   };
   const one = async (q) => { const { data, error } = await q; if (error) throw new Error(error.message); return data; };
-  const workedDays = await all(() => sb.from('attendance').select('employee_id, work_date, in_time').not('in_time', 'is', null));
+  const workedDays = await all(() => mine(sb.from('attendance').select('employee_id, work_date, in_time').not('in_time', 'is', null)));
   const [settings, employees, attendance, leaves, holidays, adjustments, payslips, letterhead] = await Promise.all([
-    one(sb.from('settings').select('*').eq('id', 1).single()),
-    all(() => sb.from('employees').select('*').order('emp_code')),
-    all(() => sb.from('attendance').select('*').gte('work_date', monthStart(MONTH)).lte('work_date', monthEnd(MONTH))),
-    all(() => sb.from('leave_requests').select('*')),
-    all(() => sb.from('holidays').select('*')),
-    all(() => sb.from('salary_adjustments').select('*').eq('month', monthStart(MONTH))),
-    all(() => sb.from('payslips').select('id, employee_id, emailed_at').eq('month', monthStart(MONTH))),
+    one(company ? sb.from('settings').select('*').eq('company_id', company.id).single() : sb.from('settings').select('*').eq('id', 1).single()),
+    all(() => mine(sb.from('employees').select('*').order('emp_code'))),
+    all(() => mine(sb.from('attendance').select('*').gte('work_date', monthStart(MONTH)).lte('work_date', monthEnd(MONTH)))),
+    all(() => mine(sb.from('leave_requests').select('*'))),
+    all(() => mine(sb.from('holidays').select('*'))),
+    all(() => mine(sb.from('salary_adjustments').select('*').eq('month', monthStart(MONTH)))),
+    all(() => mine(sb.from('payslips').select('id, employee_id, emailed_at').eq('month', monthStart(MONTH)))),
     // The letterhead HR uploaded; if the table isn't there yet the slips use the plain company heading.
-    sb.from('letterheads').select('template').eq('id', 1).maybeSingle().then((r) => r.data?.template || null, () => null),
+    (company ? sb.from('letterheads').select('template').eq('company_id', company.id) : sb.from('letterheads').select('template').eq('id', 1))
+      .maybeSingle().then((r) => r.data?.template || null, () => null),
   ]);
   return {
     settings: { ...settings, letterhead }, employees, attendance, leaves, holidays, adjustments, payslips, workedDays,
@@ -155,85 +182,107 @@ if (!live && !DRY) fail('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required
 log(`${PRODUCT_NAME} — salary slips for ${monthLabel(MONTH)}`);
 log(`Mode: ${DRY ? 'DRY RUN (PDFs only, nothing saved or emailed)' : 'LIVE'} · data: ${live ? 'Supabase' : 'built-in demo data'}${ONLY ? ` · only ${ONLY}` : ''}${RESEND ? ' · resend' : ''}\n`);
 
-const db = live ? await loadFromSupabase() : await loadDemo();
-const settings = { ...DEFAULT_SETTINGS, ...db.settings };
-const APP = (settings.app_name || PRODUCT_NAME).trim();
-const BRAND = { name: APP, logo: settings.logo_data || '', head: companyHead(settings, 'payslip') };
-const LETTER_HEAD = companyHead(settings, 'letter');
-const EMAIL_LH = emailLetterhead(settings.letterhead); // letterhead pictures for the email (none if not uploaded)
-const leaveReport = async (emp) => leavePdf({
-  employee: emp, brand: BRAND, company: settings.company_name, head: LETTER_HEAD, settings, leaves: db.leaves.filter((l) => l.employee_id === emp.id),
-  summary: leaveSummary({ employee: emp, leaves: db.leaves, settings, holidays: db.holidays, attendance: db.workedDays }),
-  ledger: leaveLedger({ employee: emp, leaves: db.leaves, settings, holidays: db.holidays, attendance: db.workedDays }) });
-const today = todayIST();
-let people = db.employees.filter((e) => e.active && e.joining_date <= monthEnd(MONTH));
-if (ONLY) {
-  people = people.filter((e) => e.emp_code.toLowerCase() === ONLY.toLowerCase());
-  if (!people.length) fail(`No active employee with ID "${ONLY}" who had joined by the end of ${monthLabel(MONTH)}.`);
-}
-if (!people.length) fail('No active employees to pay for this month.');
+let mailerPromise; // one email connection for every company
+const getMailer = () => (mailerPromise ||= makeMailer());
 
-const already = new Map(db.payslips.map((p) => [p.employee_id, p]));
-const mailer = DRY ? null : await makeMailer();
-if (DRY) await mkdir(OUT, { recursive: true });
+// Make (and email) the slips for one company. `db` holds only that company's data.
+async function runFor(db, sendEmails) {
+  const settings = { ...DEFAULT_SETTINGS, ...db.settings };
+  const APP = (settings.app_name || PRODUCT_NAME).trim();
+  const BRAND = { name: APP, logo: settings.logo_data || '', head: companyHead(settings, 'payslip') };
+  const LETTER_HEAD = companyHead(settings, 'letter');
+  const EMAIL_LH = emailLetterhead(settings.letterhead); // letterhead pictures for the email (none if not uploaded)
+  const leaveReport = async (emp) => leavePdf({
+    employee: emp, brand: BRAND, company: settings.company_name, head: LETTER_HEAD, settings, leaves: db.leaves.filter((l) => l.employee_id === emp.id),
+    summary: leaveSummary({ employee: emp, leaves: db.leaves, settings, holidays: db.holidays, attendance: db.workedDays }),
+    ledger: leaveLedger({ employee: emp, leaves: db.leaves, settings, holidays: db.holidays, attendance: db.workedDays }) });
+  const today = todayIST();
+  let people = db.employees.filter((e) => e.active && e.joining_date <= monthEnd(MONTH));
+  if (ONLY) people = people.filter((e) => e.emp_code.toLowerCase() === ONLY.toLowerCase());
+  if (!people.length) { log(ONLY ? `No active employee with ID "${ONLY}" who had joined by the end of ${monthLabel(MONTH)}.` : 'No active employees to pay for this month.'); return []; }
 
-const results = [];
-let sentCount = 0;
-for (const emp of people) {
-  const prev = already.get(emp.id);
-  if (!DRY && prev?.emailed_at && !RESEND) {
-    log(`– ${emp.emp_code} ${emp.full_name}: already emailed ${prev.emailed_at.slice(0, 10)}, skipped (set RESEND=true to send again)`);
-    results.push({ emp, status: 'skipped' });
-    continue;
-  }
-  try {
-    const adjustment = db.adjustments.find((a) => a.employee_id === emp.id && String(a.month).slice(0, 7) === MONTH);
-    const slip = buildPayslip({ employee: emp, ym: MONTH, attendance: db.attendance, leaves: db.leaves, holidays: db.holidays, settings, adjustment, today });
-    const pdf = await payslipPdf(slip, BRAND);
-    const file = payslipFileName(slip);
-    if (DRY) {
-      await writeFile(path.join(OUT, file), pdf);
-      await writeFile(path.join(OUT, `Leave-report-${emp.emp_code}-${MONTH}.pdf`), await leaveReport(emp));
-      await writeFile(path.join(OUT, `Email-${emp.emp_code}-${MONTH}.html`), emailBody(slip, settings, APP, EMAIL_LH).html); // to check how the email looks
-      log(`✓ ${emp.emp_code} ${emp.full_name.padEnd(22)} ${String(slip.paid_days).padStart(4)}/${slip.days_in_month} days  net ${inr(slip.net_pay, { symbol: 'Rs. ' }).padStart(14)}  → ${path.join(OUT, file)}`);
-      results.push({ emp, slip, status: 'written' });
+  const already = new Map(db.payslips.map((p) => [p.employee_id, p]));
+  const mailer = DRY || !sendEmails ? null : await getMailer();
+  if (DRY) await mkdir(OUT, { recursive: true });
+
+  const results = [];
+  let sentCount = 0;
+  for (const emp of people) {
+    const prev = already.get(emp.id);
+    if (!DRY && prev?.emailed_at && !RESEND) {
+      log(`– ${emp.emp_code} ${emp.full_name}: already emailed ${prev.emailed_at.slice(0, 10)}, skipped (set RESEND=true to send again)`);
+      results.push({ emp, status: 'skipped' });
       continue;
     }
-    const id = await db.save(slip, emp);
-    if (!emp.email) throw new Error('no email address on file');
-    if (sentCount > 0) await sleep(GAP_MS);
-    const { text, html } = emailBody(slip, settings, APP, EMAIL_LH);
     try {
-      await mailer.send({
-        fromName: APP, to: emp.email, toName: emp.full_name,
-        idempotencyKey: `payslip-${emp.id}-${MONTH}${RESEND ? `-resend-${Date.now()}` : ''}`,
-        replyTo: settings.hr_email || undefined,
-        subject: `${APP} — Salary slip for ${monthLabel(MONTH)}`,
-        text, html,
-        attachments: [{ filename: file, content: Buffer.from(pdf), contentType: 'application/pdf' },
-          { filename: `Leave-report-${emp.emp_code}-${MONTH}.pdf`, content: Buffer.from(await leaveReport(emp)), contentType: 'application/pdf' },
-          ...EMAIL_LH.attachments],
-      });
-      sentCount++;
-      await db.markEmailed(id, null);
-      log(`✓ ${emp.emp_code} ${emp.full_name}: net ${inr(slip.net_pay, { symbol: 'Rs. ' })}, emailed to ${emp.email}`);
-      results.push({ emp, slip, status: 'emailed' });
+      const adjustment = db.adjustments.find((a) => a.employee_id === emp.id && String(a.month).slice(0, 7) === MONTH);
+      const slip = buildPayslip({ employee: emp, ym: MONTH, attendance: db.attendance, leaves: db.leaves, holidays: db.holidays, settings, adjustment, today });
+      const pdf = await payslipPdf(slip, BRAND);
+      const file = payslipFileName(slip);
+      if (DRY) {
+        await writeFile(path.join(OUT, file), pdf);
+        await writeFile(path.join(OUT, `Leave-report-${emp.emp_code}-${MONTH}.pdf`), await leaveReport(emp));
+        await writeFile(path.join(OUT, `Email-${emp.emp_code}-${MONTH}.html`), emailBody(slip, settings, APP, EMAIL_LH).html); // to check how the email looks
+        log(`✓ ${emp.emp_code} ${emp.full_name.padEnd(22)} ${String(slip.paid_days).padStart(4)}/${slip.days_in_month} days  net ${inr(slip.net_pay, { symbol: 'Rs. ' }).padStart(14)}  → ${path.join(OUT, file)}`);
+        results.push({ emp, slip, status: 'written' });
+        continue;
+      }
+      const id = await db.save(slip, emp);
+      if (!sendEmails) { log(`✓ ${emp.emp_code} ${emp.full_name}: net ${inr(slip.net_pay, { symbol: 'Rs. ' })}, saved (payslip emails are switched off for this company)`); results.push({ emp, slip, status: 'saved' }); continue; }
+      if (!emp.email) throw new Error('no email address on file');
+      if (sentCount > 0) await sleep(GAP_MS);
+      const { text, html } = emailBody(slip, settings, APP, EMAIL_LH);
+      try {
+        await mailer.send({
+          fromName: APP, to: emp.email, toName: emp.full_name,
+          idempotencyKey: `payslip-${emp.id}-${MONTH}${RESEND ? `-resend-${Date.now()}` : ''}`,
+          replyTo: settings.hr_email || undefined,
+          subject: `${APP} — Salary slip for ${monthLabel(MONTH)}`,
+          text, html,
+          attachments: [{ filename: file, content: Buffer.from(pdf), contentType: 'application/pdf' },
+            { filename: `Leave-report-${emp.emp_code}-${MONTH}.pdf`, content: Buffer.from(await leaveReport(emp)), contentType: 'application/pdf' },
+            ...EMAIL_LH.attachments],
+        });
+        sentCount++;
+        await db.markEmailed(id, null);
+        log(`✓ ${emp.emp_code} ${emp.full_name}: net ${inr(slip.net_pay, { symbol: 'Rs. ' })}, emailed to ${emp.email}`);
+        results.push({ emp, slip, status: 'emailed' });
+      } catch (e) {
+        sentCount++;
+        await db.markEmailed(id, e.message);
+        throw new Error(`email failed: ${e.message}`);
+      }
     } catch (e) {
-      sentCount++;
-      await db.markEmailed(id, e.message);
-      throw new Error(`email failed: ${e.message}`);
+      console.error(`✖ ${emp.emp_code} ${emp.full_name}: ${e.message}`);
+      results.push({ emp, status: 'failed', error: e.message });
     }
-  } catch (e) {
-    console.error(`✖ ${emp.emp_code} ${emp.full_name}: ${e.message}`);
-    results.push({ emp, status: 'failed', error: e.message });
   }
+  return results;
 }
+
+let companies = live ? await listCompanies() : [null];
+if (ONLY_COMPANY) {
+  companies = companies.filter((c) => c?.code === ONLY_COMPANY);
+  if (!companies.length) fail(`No company with the short name "${ONLY_COMPANY}".`);
+}
+if (ONLY && companies.length > 1) fail('Employee IDs can repeat across companies. Set COMPANY as well as EMPLOYEE_ID.');
+const results = [];
+for (const company of companies) {
+  // Skip paused companies and companies whose package doesn't include payroll.
+  if (company && (company.status !== 'active' || company.features?.payroll === false)) { log(`– ${company.name}: skipped (${company.status !== 'active' ? 'paused' : 'payroll switched off'})\n`); continue; }
+  if (company) log(`=== ${company.name} ===`);
+  const db = live ? await loadFromSupabase(company) : await loadDemo();
+  const mine = await runFor(db, company?.features?.payslip_emails !== false);
+  results.push(...mine);
+  log('');
+}
+if (ONLY && !results.length) fail(`No active employee with ID "${ONLY}" who had joined by the end of ${monthLabel(MONTH)}.`);
 
 const count = (s) => results.filter((r) => r.status === s).length;
 const total = results.filter((r) => r.slip).reduce((a, r) => a + r.slip.net_pay, 0);
-log(`\nDone. ${DRY ? `${count('written')} PDFs written` : `${count('emailed')} emailed`}, ${count('skipped')} skipped, ${count('failed')} failed. Total net pay ${inr(total, { symbol: 'Rs. ' })}.`);
+log(`\nDone. ${DRY ? `${count('written')} PDFs written` : `${count('emailed')} emailed, ${count('saved')} saved without email`}, ${count('skipped')} skipped, ${count('failed')} failed. Total net pay ${inr(total, { symbol: 'Rs. ' })}.`);
 await summary([
-  `### ${APP} — salary slips for ${monthLabel(MONTH)}${DRY ? ' (dry run)' : ''}`,
+  `### ${PRODUCT_NAME} — salary slips for ${monthLabel(MONTH)}${DRY ? ' (dry run)' : ''}`,
   '', '| Employee | Days paid | Net pay | Result |', '|---|---:|---:|---|',
   ...results.map((r) => `| ${r.emp.emp_code} ${r.emp.full_name} | ${r.slip ? `${r.slip.paid_days}/${r.slip.days_in_month}` : ''} | ${r.slip ? inr(r.slip.net_pay, { symbol: 'Rs. ' }) : ''} | ${r.status}${r.error ? `: ${r.error}` : ''} |`),
   '', `**Total:** ${inr(total, { symbol: 'Rs. ' })}`,

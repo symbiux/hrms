@@ -14,6 +14,7 @@ import { api, friendlyError, IS_DEMO } from '../data/api.js';
 import { todayIST, monthOf, addMonths, monthStart, monthEnd, monthShort, fmtTime, fmtDate, addDays, dow, hoursBetween, DAY_SHORT, dayName } from '../lib/dates.js';
 import { monthDays, attendancePercent, summarize, officeHours, isShortSaturday } from '../lib/attendance.js';
 import { lateCheck } from '../lib/late.js';
+import { hasFeature } from '../lib/features.js';
 import { nearestOffice, fmtDistance } from '../lib/geo.js';
 
 function greeting() {
@@ -154,7 +155,10 @@ function PunchHero({ me, settings, offices, today, row, attendance, onPunched })
 const tip = { contentStyle: { background: '#15233F', border: 'none', borderRadius: 12, fontSize: 13, color: '#fff', boxShadow: '0 12px 32px -12px rgb(0 0 0 / 0.5)' }, labelStyle: { color: '#fff', fontWeight: 600 }, itemStyle: { color: '#fff' }, cursor: { fill: 'rgb(var(--line) / 0.4)' } };
 
 export default function Home() {
-  const { me, settings, offices, holidays } = useApp();
+  const { me, settings, offices, holidays, features } = useApp();
+  // Parts of the page follow the company's feature switches (lib/features.js).
+  const showAttendance = hasFeature(features, 'attendance');
+  const showLeave = hasFeature(features, 'leave');
   const today = todayIST();
   const thisMonth = monthOf(today);
   const from = monthStart(addMonths(thisMonth, -5));
@@ -209,12 +213,12 @@ export default function Home() {
       )}
 
       <div className="grid gap-4 lg:gap-5 lg:grid-cols-12">
-        <div className="lg:col-span-7 lg:row-span-2">
+        {showAttendance && <div className="lg:col-span-7 lg:row-span-2">
           {att.loading && !att.data ? <Skeleton className="h-[560px] !rounded-3xl" /> : <PunchHero me={me} settings={settings} offices={offices} today={today} row={todayRow} attendance={att.data} onPunched={att.reload} />}
-        </div>
+        </div>}
 
         {/* This month */}
-        <section className="lg:col-span-5 card p-5 sm:p-6">
+        {showAttendance && <section className="lg:col-span-5 card p-5 sm:p-6">
           <div className="flex items-center justify-between">
             <h2 className="section-title">This month</h2>
             <Link to="/attendance" className="text-sm text-cobalt dark:text-cobalt-300 font-medium inline-flex items-center gap-0.5 min-h-[44px] -my-2">Calendar<ArrowUpRight className="w-4 h-4" /></Link>
@@ -232,10 +236,10 @@ export default function Home() {
               </dl>
             </div>
           )}
-        </section>
+        </section>}
 
         {/* Leave balance */}
-        <section className="lg:col-span-5 card-flat p-5 sm:p-6">
+        {showLeave && <section className="lg:col-span-5 card-flat p-5 sm:p-6">
           <div className="flex items-center justify-between">
             <h2 className="section-title">Paid leave</h2>
             <Link to="/leave" className="text-sm text-cobalt dark:text-cobalt-300 font-medium inline-flex items-center gap-0.5 min-h-[44px] -my-2">Apply<ArrowUpRight className="w-4 h-4" /></Link>
@@ -254,10 +258,10 @@ export default function Home() {
               </div>
             </>
           )}
-        </section>
+        </section>}
 
         {/* Trend */}
-        <section className="lg:col-span-7 card p-5 sm:p-6">
+        {showAttendance && <section className="lg:col-span-7 card p-5 sm:p-6">
           <h2 className="section-title">Attendance, last 6 months</h2>
           <p className="text-[13px] text-muted mt-0.5">Share of working days you were present</p>
           <div className="h-[170px] mt-3 -mx-2">
@@ -273,10 +277,10 @@ export default function Home() {
               </ResponsiveContainer>
             )}
           </div>
-        </section>
+        </section>}
 
         {/* Weekly hours */}
-        <section className="lg:col-span-5 card p-5 sm:p-6">
+        {showAttendance && <section className="lg:col-span-5 card p-5 sm:p-6">
           <div className="flex items-baseline justify-between">
             <h2 className="section-title">Hours this week</h2>
             {stats && <span className="font-display font-extrabold text-2xl num"><CountUp value={stats.weekTotal} format={(v) => v.toFixed(1)} /><span className="text-muted text-sm font-sans font-normal ml-1">h</span></span>}
@@ -293,7 +297,7 @@ export default function Home() {
               </ResponsiveContainer>
             )}
           </div>
-        </section>
+        </section>}
 
         {/* Holidays */}
         <section className="lg:col-span-7 card-flat p-5 sm:p-6">

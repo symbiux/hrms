@@ -4,6 +4,7 @@ import ImportDialog from '../../components/ImportDialog.jsx';
 import OnboardingEmail from '../../components/OnboardingEmail.jsx';
 import * as importers from '../../lib/importers.js';
 import { useApp } from '../../components/AppContext.jsx';
+import { hasFeature } from '../../lib/features.js';
 import { useAsync } from '../../components/hooks.js';
 import { useToast } from '../../components/Toast.jsx';
 import { PageHeader, Avatar, ErrorNote, SkeletonRows, EmptyState, TextInput, Select, Toggle, Segmented } from '../../components/ui.jsx';
@@ -19,11 +20,12 @@ const BLANK = { emp_code: '', full_name: '', email: '', mobile: '', dob: '', joi
 
 function EmployeeForm({ open, initial, onClose, onSaved, existing, onWelcome }) {
   const toast = useToast();
-  const { me, reloadBase } = useApp();
+  const { me, reloadBase, features } = useApp();
+  const canWelcome = hasFeature(features, 'onboarding_email'); // the company's package may not include the welcome email
   const [f, setF] = useState(initial);
   const [err, setErr] = useState({});
   const [busy, setBusy] = useState(false);
-  const [welcome, setWelcome] = useState(!initial.id);
+  const [welcome, setWelcome] = useState(!initial.id && canWelcome);
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e?.target ? e.target.value : e }));
   const depts = [...new Set(existing.map((e) => e.department).filter(Boolean))];
 
@@ -72,7 +74,7 @@ function EmployeeForm({ open, initial, onClose, onSaved, existing, onWelcome }) 
           <Toggle checked={f.active} onChange={set('active')} label="Active" hint="Inactive employees can’t sign in and get no payslip." />
         </div>
         <div className="sm:col-span-2 rounded-2xl bg-surface-2 px-4 py-1">
-          <Toggle checked={welcome} onChange={setWelcome} label={f.id ? 'Send the on-boarding email again' : 'Send on-boarding email'} hint="Welcome message with sign-in steps and your on-boarding documents. You can edit it before it goes." />
+          {canWelcome && <Toggle checked={welcome} onChange={setWelcome} label={f.id ? 'Send the on-boarding email again' : 'Send on-boarding email'} hint="Welcome message with sign-in steps and your on-boarding documents. You can edit it before it goes." />}
         </div>
       </form>
     </Modal>

@@ -144,3 +144,14 @@ Conventions:
 - No purple gradients and no all-caps eyebrow labels.
 - The product name "Perpetual Capital HRMS" is the default brand. HR can rename it in Settings → Branding.
 - Role label in the UI is "HR" (the database value is `hr`).
+
+## Several companies (branch `multi-company`, not live yet)
+- Migration `supabase/migrations/2026-12-11_multi_company.sql`, undo in `..._UNDO.sql`. Tested on hrms-development; not applied to the live database.
+- `companies` table (name, code, plan, status active/paused, max_employees, `features` jsonb; a missing feature key counts as on). Perpetual Capital is the default company (`is_default`), code `perpetual`; every existing row is stamped with it.
+- Every table has `company_id`. Each table has a RESTRICTIVE `<table>_same_company` rule, so nobody sees or changes another company's rows. A paused company's staff see nothing.
+- Settings, letterheads and holidays are one per company (keys include `company_id`). Storage files sit under a `<company id>/` folder.
+- `platform_admins(email)` lists the HRMS owner(s). They see Companies (`#/owner`) and can create a company with its first admin, change its package, switch features, set a staff limit and pause it (`create_company`, `update_company`, `list_companies`).
+- `my_access()` gives the app the company, its features and whether the login is an owner. `src/lib/features.js` hides pages, menus and buttons for switched-off features.
+- Sign-in link per company: the app URL with `?c=<code>`, which shows that company's name and logo on the sign-in page (`public_branding(p_code)`).
+- Server tools (SQL editor, tests, scripts with the server key) write to the default company. Scripts take `COMPANY=<code>` to run one company; without it, payslips run for every active company with payroll on.
+- One email can belong to one company only.

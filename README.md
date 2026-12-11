@@ -270,3 +270,8 @@ DRY_RUN=true npm run payslips      # payslip PDFs from demo data into payslips-o
 - Employees can't write to attendance or leave tables directly. They go through `punch()`, `apply_leave()` and `cancel_leave()`, which run the checks on the server.
 - A trigger on `auth.users` rejects sign-ups whose email isn't an active employee, and links the login to the employee record by email.
 - The anon key in the web app is public by design. The service_role key is used only by the monthly GitHub Action.
+
+## Several companies
+Each company sees only its own staff, attendance, leave, payslips, files and settings. The HRMS owner (listed in `platform_admins`) opens **Companies** in the menu to add a company and its first admin, choose its features and staff limit, or pause it. Send the new admin the company's sign-in link (`…/?c=<code>`); they choose "First time" to set a password.
+
+Scripts: set `COMPANY=<code>` to run payslips or the mailer for one company only. Without it, payslips run for every active company that has payroll switched on.

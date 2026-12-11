@@ -19,6 +19,7 @@ import { DEFAULT_SETTINGS } from './lib/attendance.js';
 import { useTheme } from './components/hooks.js';
 import { BrandProvider, useBrand } from './components/Brand.jsx';
 import { isHrRole } from './lib/roles.js';
+import { ALL_ON, pageAllowed } from './lib/features.js';
 
 const Today = lazy(() => import('./pages/admin/Today.jsx'));
 const Employees = lazy(() => import('./pages/admin/Employees.jsx'));
@@ -27,6 +28,7 @@ const LeaveApprovals = lazy(() => import('./pages/admin/LeaveApprovals.jsx'));
 const Payroll = lazy(() => import('./pages/admin/Payroll.jsx'));
 const SettingsPage = lazy(() => import('./pages/admin/Settings.jsx'));
 const Documents = lazy(() => import('./pages/admin/Documents.jsx'));
+const Companies = lazy(() => import('./pages/owner/Companies.jsx'));
 
 function PageSkeleton() {
   return (
@@ -74,8 +76,10 @@ function Shell({ initialRecovery, initialAuthError }) {
 
   const loadBase = useCallback(async () => {
     try {
-      const [me, settings, offices, holidays] = await Promise.all([api.me(), api.getSettings().catch(() => DEFAULT_SETTINGS), api.listOffices(), api.listHolidays()]);
-      setBase({ me, settings: { ...DEFAULT_SETTINGS, ...settings }, offices, holidays });
+      // access = which company this login belongs to, its feature switches, and whether it is the HRMS owner.
+      const [me, settings, offices, holidays, access] = await Promise.all([api.me(), api.getSettings().catch(() => DEFAULT_SETTINGS), api.listOffices(), api.listHolidays(),
+        api.myAccess().catch(() => ({ is_platform_admin: false, company: null, features: ALL_ON }))]);
+      setBase({ me, settings: { ...DEFAULT_SETTINGS, ...settings }, offices, holidays, access, features: access.features || ALL_ON });
       setBrand({ ...DEFAULT_SETTINGS, ...settings });
       // The company letterhead can be large, so it loads after the app is already on screen.
       // Payslips, letters and reports pick it up from settings.letterhead.
@@ -107,9 +111,14 @@ function Shell({ initialRecovery, initialAuthError }) {
   if (session === undefined) return <Splash />;
   if (!session) return <Login onStartReset={(r) => setRecovery(r)} />;
   if (!base) return <Splash />;
+  // The HRMS owner does not have to be on any company's staff list: they get only the owner screen.
+  if (!base.me && base.access?.is_platform_admin) return <OwnerOnly onSignOut={signOut} />;
   if (!base.me) return <NotLinked onSignOut={signOut} />;
   const isHr = isHrRole(base.me.role); // HR and the admin both get the HR desk
-  const hr = (el) => (isHr ? <Suspense fallback={<PageSkeleton />}>{el}</Suspense> : <Navigate to="/" replace />);
+  const isOwner = !!base.access?.is_platform_admin;
+  // A page whose feature is switched off for this company sends the person back to Home.
+  const on = (path, el) => (pageAllowed(base.features, path) ? el : <Navigate to="/" replace />);
+  const hr = (el, path) => (isHr && (!path || pageAllowed(base.features, path)) ? <Suspense fallback={<PageSkeleton />}>{el}</Suspense> : <Navigate to="/" replace />);
 
   return (
     <AppProvider value={{ ...base, reloadBase: loadBase, refreshPending, theme, setTheme, signOut }}>
@@ -117,23 +126,37 @@ function Shell({ initialRecovery, initialAuthError }) {
         <Routes>
           <Route element={<Layout onSignOut={signOut} pending={pending} />}>
             <Route index element={<Home />} />
-            <Route path="attendance" element={<MyAttendance />} />
-            <Route path="leave" element={<Leave />} />
-            <Route path="payslips" element={<Payslips />} />
+            <Route path="attendance" element={on('/attendance', <MyAttendance />)} />
+            <Route path="leave" element={on('/leave', <Leave />)} />
+            <Route path="payslips" element={on('/payslips', <Payslips />)} />
             <Route path="profile" element={<Profile />} />
-            <Route path="policies" element={<Policies />} />
+            <Route path="policies" element={on('/policies', <Policies />)} />
             <Route path="hr" element={hr(<Today />)} />
             <Route path="hr/employees" element={hr(<Employees />)} />
-            <Route path="hr/attendance" element={hr(<TeamAttendance />)} />
-            <Route path="hr/leave" element={hr(<LeaveApprovals />)} />
-            <Route path="hr/payroll" element={hr(<Payroll />)} />
-            <Route path="hr/documents" element={hr(<Documents />)} />
+            <Route path="hr/attendance" element={hr(<TeamAttendance />, '/hr/attendance')} />
+            <Route path="hr/leave" element={hr(<LeaveApprovals />, '/hr/leave')} />
+            <Route path="hr/payroll" element={hr(<Payroll />, '/hr/payroll')} />
+            <Route path="hr/documents" element={hr(<Documents />, '/hr/documents')} />
             <Route path="hr/settings" element={hr(<SettingsPage />)} />
+            <Route path="owner" element={isOwner ? <Suspense fallback={<PageSkeleton />}><Companies /></Suspense> : <Navigate to="/" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
       </HashRouter>
     </AppProvider>
+  );
+}
+
+/** The HRMS owner's own screen, for an owner login that is not on any company's staff list. */
+function OwnerOnly({ onSignOut }) {
+  return (
+    <div className="min-h-[100dvh] p-4 sm:p-8 max-w-5xl mx-auto">
+      <div className="flex items-center justify-between gap-3 mb-6">
+        <Logo size={30} />
+        <button className="btn-ghost" onClick={onSignOut}>Sign out</button>
+      </div>
+      <Suspense fallback={<PageSkeleton />}><Companies /></Suspense>
+    </div>
   );
 }
 

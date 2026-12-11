@@ -9,6 +9,7 @@ import { validateLeaveRequest, leaveSummary } from '../lib/leave.js';
 import { buildPayslip } from '../lib/payroll.js';
 import { lateCheck } from '../lib/late.js';
 import { isHrRole } from '../lib/roles.js';
+import { ALL_ON } from '../lib/features.js';
 
 const env = import.meta.env;
 // GitHub secrets (VITE_*) win when set; otherwise hrms/.env (NEXT_PUBLIC_*) is used.
@@ -31,10 +32,23 @@ export function friendlyError(err) {
   if (/Token has expired|otp.*(expired|invalid)|invalid.*(otp|token)/i.test(msg)) return 'That code is wrong or has expired. Check the latest email, or send a new code.';
   if (/same.*password|different from the old/i.test(msg)) return 'Choose a password you haven’t used before.';
   if (/settings_brand_chk/i.test(msg)) return 'The app name must be 2–60 characters, and the logo must be a smaller image.';
+  if (/employees_user_id_key/i.test(msg)) return 'This email already has a login with another company. One email can belong to one company only.';
   if (/duplicate key.*emp_code/i.test(msg)) return 'Another employee already has this employee ID.';
   if (/duplicate key.*email/i.test(msg)) return 'Another employee already uses this email.';
   if (/row-level security|permission denied/i.test(msg)) return 'You don’t have permission to do that. Only HR can make this change.';
   return msg.replace(/^ERROR:\s*/, '');
+}
+
+// Which company's login page to show. A company's own link carries its short code,
+// e.g. https://…/hrms/?c=acme. The code is remembered on this device, so the next
+// visit without it still shows that company's name and logo.
+const COMPANY_KEY = 'pc-hrms-company';
+export function companyCode() {
+  try {
+    const fromLink = new URLSearchParams(window.location.search).get('c');
+    if (fromLink && /^[a-z0-9][a-z0-9-]{1,30}$/.test(fromLink)) { localStorage.setItem(COMPANY_KEY, fromLink); return fromLink; }
+    return localStorage.getItem(COMPANY_KEY) || null;
+  } catch { return null; }
 }
 
 const blankToNull = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === '' ? null : v]));
@@ -53,6 +67,10 @@ function liveApi() {
     }
   }
   const redirect = () => window.location.origin + window.location.pathname;
+  // The signed-in person's company. Files they upload are saved in a folder named
+  // after it, because the database only lets each company read its own folder.
+  let companyId = null;
+  const folder = () => (companyId ? `${companyId}/` : '');
   return {
     mode: 'live',
     client: sb,
@@ -72,10 +90,35 @@ function liveApi() {
     async me() {
       const { data: { user } } = await sb.auth.getUser();
       if (!user) return null;
-      return unwrap(await sb.from('employees').select('*').eq('user_id', user.id).maybeSingle());
+      const row = unwrap(await sb.from('employees').select('*').eq('user_id', user.id).maybeSingle());
+      companyId = row?.company_id || null;
+      return row;
+    },
+    // What this login may use: is it the HRMS owner, and which company and feature
+    // switches it has. If the database is older than the multi-company change,
+    // treat it as one company with everything switched on.
+    async myAccess() {
+      const { data, error } = await sb.rpc('my_access');
+      if (error) return { is_platform_admin: false, company: null, features: ALL_ON };
+      return { ...data, features: { ...ALL_ON, ...(data?.company?.features || {}) } };
+    },
+    // HRMS owner screen: every company, with staff counts (no staff details).
+    async listCompanies() { return unwrap(await sb.rpc('list_companies')); },
+    async createCompany(c) {
+      return unwrap(await sb.rpc('create_company', {
+        p_name: c.name, p_code: c.code, p_admin_name: c.admin_name, p_admin_email: c.admin_email,
+        p_admin_code: c.admin_code || 'A001', p_features: c.features || {}, p_max_employees: c.max_employees || null, p_plan: c.plan || 'standard',
+      }));
+    },
+    async updateCompany(c) {
+      return unwrap(await sb.rpc('update_company', {
+        p_id: c.id, p_name: c.name ?? null, p_status: c.status ?? null, p_plan: c.plan ?? null, p_features: c.features ?? null,
+        p_max_employees: c.max_employees || null, p_clear_limit: c.max_employees === null,
+      }));
     },
     async getSettings() { return unwrap(await sb.from('settings').select('*').eq('id', 1).single()); },
-    async getBranding() { return unwrap(await sb.rpc('public_branding')); },
+    // Name and logo for the login page: the company in the link (?c=code), else the main company.
+    async getBranding() { const code = companyCode(); return unwrap(await sb.rpc('public_branding', code ? { p_code: code } : {})); },
     async saveSettings(s) { const { id: _i, updated_at: _u, ...rest } = s; return unwrap(await sb.from('settings').update({ ...rest, updated_at: new Date().toISOString() }).eq('id', 1).select().single()); },
     async listOffices() { return unwrap(await sb.from('office_locations').select('*').order('id')); },
     async saveOffice(o) {
@@ -123,7 +166,7 @@ function liveApi() {
       const old = unwrap(await sb.from('letterheads').select('file_path').eq('id', 1).maybeSingle());
       let file_path = old?.file_path || null;
       if (file) { // keep the original Word or PDF file so HR can download it again
-        file_path = `letterhead/${Date.now()}-${file.name.replace(/[^\w.-]+/g, '_')}`;
+        file_path = `${folder()}letterhead/${Date.now()}-${file.name.replace(/[^\w.-]+/g, '_')}`;
         unwrap(await sb.storage.from('company-docs').upload(file_path, file, { contentType: file.type || undefined }));
       }
       const row = unwrap(await sb.from('letterheads').upsert({ id: 1, template, file_name: template.file_name || file?.name || '', file_path, updated_at: new Date().toISOString() }).select('template, file_name, file_path, updated_at').single());
@@ -139,7 +182,7 @@ function liveApi() {
     async markNotificationsRead(ids) { if (ids.length) unwrap(await sb.from('notifications').update({ read_at: new Date().toISOString() }).in('id', ids)); },
     async listCompanyDocs() { return unwrap(await sb.from('company_documents').select('*').order('category').order('title')); },
     async uploadCompanyDoc({ file, title, category, onboarding }) {
-      const path = `${Date.now()}-${file.name.replace(/[^\w.-]+/g, '_')}`;
+      const path = `${folder()}${Date.now()}-${file.name.replace(/[^\w.-]+/g, '_')}`;
       unwrap(await sb.storage.from('company-docs').upload(path, file, { contentType: file.type || undefined }));
       return unwrap(await sb.from('company_documents').insert({ title, category, file_path: path, file_name: file.name, size_bytes: file.size, onboarding: !!onboarding }).select().single());
     },
@@ -223,6 +266,11 @@ function demoApi() {
     async me() { await wait(120); return me() ? clone(me()) : null; },
     async getSettings() { await wait(120); return clone(db.settings); },
     async getBranding() { return { app_name: db.settings.app_name, logo_data: db.settings.logo_data }; },
+    // Demo mode is one sample company with every feature switched on, and no owner screen.
+    async myAccess() { return { is_platform_admin: false, company: { name: db.settings.company_name || 'Demo company', code: 'demo', status: 'active', plan: 'demo' }, features: ALL_ON }; },
+    async listCompanies() { throw new DemoError('The owner screen needs the live database.'); },
+    async createCompany() { throw new DemoError('The owner screen needs the live database.'); },
+    async updateCompany() { throw new DemoError('The owner screen needs the live database.'); },
     async saveSettings(s) { requireHr(); await wait(); db.settings = { ...db.settings, ...s }; save(); return clone(db.settings); },
     async listOffices() { await wait(100); return clone(db.offices); },
     async saveOffice(o) {
