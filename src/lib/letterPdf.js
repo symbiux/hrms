@@ -1,5 +1,5 @@
 // HR letter PDF on the company letterhead.
-import { A4, M, C, newDoc, pen, letterhead, footer } from './pdfCommon.js';
+import { A4, M, C, newDoc, pen, letterhead, footer, contentBottom } from './pdfCommon.js';
 import { fmtDate } from './dates.js';
 
 /**
@@ -16,7 +16,7 @@ export async function letterPdf({ letter, company, brand, head }) {
     y = (await letterhead(doc, page, f, { company: company.name, head, logo: brand?.logo, label: letter.title, title: '' })) - 22;
     footer(page, f, head?.address ? company.name : (company.address || company.name), `Ref ${letter.refNo}`);
   };
-  const need = async (h) => { if (y - h < 80) await addPage(); };
+  const need = async (h) => { if (y - h < contentBottom(page)) await addPage(); };
   await addPage();
 
   p.text(`Ref: ${letter.refNo}`, M, y, { size: 9.5, color: C.MUTED });

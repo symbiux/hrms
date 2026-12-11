@@ -46,6 +46,17 @@ ok('Example 1: ₹60,000, 2 absent + 1 half day + 1 unpaid leave + 1 missed punc
   assert.equal(amountInWords(slip.net_pay), 'Rupees Fifty Eight Thousand Five Hundred Only');
 });
 
+ok('Example 1b: travel expense ₹2,400 is added in full, even with loss-of-pay days', () => {
+  const emp = { id: 'e1', emp_code: 'PC002', full_name: 'Arjun Mehta', joining_date: '2025-01-01', monthly_salary: 60000 };
+  const attendance = fixture('e1', '2026-11', { '2026-11-03': 'absent' });
+  const slip = buildPayslip({ employee: emp, ym: '2026-11', attendance, leaves: [], holidays: [], settings, adjustment: { bonus: 0, incentive: 0, travel_expense: 2400, other_deduction: 0 }, today: '2026-12-05' });
+  // LOP 1 day → 60,000 × 29 ÷ 30 = 58,000; plus travel 2,400 = 60,400
+  assert.equal(slip.earnings[3].label, 'Travel expense');
+  assert.equal(slip.earnings[3].amount, 2400);
+  assert.equal(slip.net_pay, 60400);
+  assert.equal(slip.total_earnings, 62400);
+});
+
 ok('Example 2: joined 18 Nov on ₹45,000 — 17 days before joining are loss of pay', () => {
   const emp = { id: 'e2', emp_code: 'PC009', full_name: 'New Joiner', joining_date: '2026-11-18', monthly_salary: 45000 };
   const attendance = fixture('e2', '2026-11').filter((r) => r.work_date >= '2026-11-18');

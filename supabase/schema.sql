@@ -821,3 +821,31 @@ do $$ begin
   drop policy if exists hrms_proofs_read on storage.objects;
   create policy hrms_proofs_read on storage.objects for select to authenticated using (bucket_id = 'proofs' and ((storage.foldername(name))[1] = public.current_employee_id()::text or public.is_hr()));
 end $$;
+
+-- =====================================================================
+--  v4: company letterhead (Word or PDF) and travel expense in salary
+-- =====================================================================
+-- Travel expense: paid back in full each month on top of salary.
+-- It is not cut for days off, because it repays money the person spent.
+alter table public.salary_adjustments add column if not exists travel_expense numeric(12,2) not null default 0;
+
+-- The letterhead HR or the admin uploaded. It lives in its own table (one row)
+-- so that opening the app doesn't download the letterhead every time.
+--   template  : the letterhead turned into drawing steps (logo, text, lines),
+--               plus picture strips for the top and bottom of emails
+--   file_path : the original Word or PDF file in storage (company-docs/letterhead/...)
+create table if not exists public.letterheads (
+  id          int primary key default 1 check (id = 1),
+  template    jsonb not null,
+  file_name   text not null default '',
+  file_path   text,
+  updated_at  timestamptz not null default now(),
+  updated_by  uuid default auth.uid()
+);
+alter table public.letterheads enable row level security;
+-- Everyone signed in can read it (their payslips and letters are printed on it);
+-- only HR and the admin can upload, change or remove it.
+drop policy if exists letterhead_read on public.letterheads;  create policy letterhead_read on public.letterheads for select to authenticated using (true);
+drop policy if exists letterhead_write on public.letterheads; create policy letterhead_write on public.letterheads for all to authenticated using (public.is_hr()) with check (public.is_hr());
+revoke all on public.letterheads from anon;
+grant select, insert, update, delete on public.letterheads to authenticated;

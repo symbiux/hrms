@@ -99,11 +99,22 @@ React 19 + Vite 6, Tailwind 3, Framer Motion, Recharts, lucide-react, HashRouter
   - `.github/workflows/mailer.yml` runs `scripts/mailer.mjs` every 10 minutes.
   - The monthly job (`payslips.yml`, the 5th at 09:00 IST) emails the salary slip plus a leave report PDF.
   - Secrets needed in the `hrms` repository: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SMTP_USER`, `SMTP_PASS`.
-- **Letterhead:** Settings → Company holds the legal name, tagline, CIN, GSTIN, phone, email, website and address. Settings → Letterhead chooses which of these appear on letters/reports and on salary slips (`companyHead()` in `pdfCommon.js`). Aadhaar is no longer printed on slips.
+- **Letterhead details:** Settings → Company holds the legal name, tagline, CIN, GSTIN, phone, email, website and address. Settings → Letterhead chooses which of these appear on letters/reports and on salary slips (`companyHead()` in `pdfCommon.js`). Aadhaar is no longer printed on slips.
 - **Import attendance** (Team attendance → Import, Excel template): writes attendance rows; leave rows become approved leave requests so balances update.
 - **Team attendance:** click an employee's name for a pie chart and a breakdown of their month.
 - **Approvals** (renamed from "Leave approvals"): Leave · Late & work mode · Regularisation · Profile changes · All leave · Balances.
 - **Live data reset on 8 Dec 2026:** all attendance and leave requests were deleted at the owner's request (employees kept). Company details were filled in from the letterhead; GSTIN is still blank.
+
+## Added in v4 (Dec 2026, branch `letterhead-policies-travel`)
+- **Uploaded letterhead** (Settings → Letterhead, HR and admin only; table `letterheads`, one row, RLS read=all signed in, write=`is_hr()`):
+  - HR uploads a Word .docx (a PDF also works). `src/lib/docxLetterhead.js` reads its header/footer (logo, text, tables, shapes, lines, page number) into drawing steps; `src/lib/letterheadDraw.js` draws them with pdf-lib in the app and in Node.
+  - `companyHead(settings)` carries the template, so every PDF that uses `letterhead()` (payslips, HR letters, attendance and leave reports) prints on it. `contentBottom(page)` keeps text above its footer.
+  - HR can move where the text starts and stops (sliders, saved as `template.adjust` in points).
+  - Emails: on upload the browser cuts pictures of the letterhead's top and bottom (`template.email`). `src/lib/emailLetterhead.js` puts them in emails as inline images; used by `scripts/mailer.mjs` (all queued emails) and `scripts/payslips.mjs`.
+  - The template is loaded after the app opens (`App.jsx` → `settings.letterhead`), so phones don't download it before showing the app. The original file is kept in storage `company-docs/letterhead/`.
+- **Travel expense** per employee per month: `salary_adjustments.travel_expense`, a Payroll column; added to earnings and net pay in full (not cut for days off). On payslips, the Excel export and the slip email.
+- **In-app document viewer** (`src/components/DocViewer.jsx`): PDFs drawn page by page with pdf.js (legacy build, for older Android), Word via `src/lib/docxHtml.js`, Excel via SheetJS, pictures. Used by Policies, Payslips, Payroll preview, HR letters and the letterhead preview. Download and Share go through `src/components/download.js`.
+- **Android app later:** keep business rules in `src/lib/` and the database, and file saving/sharing in `download.js`. The plan is to wrap this same web app with Capacitor, so a change to the code changes the website and the Android app together. See README → "Android app".
 
 ## Still to do (owner actions)
 1. Supabase → Authentication → URL Configuration: Site URL and Redirect URL = `https://adinathperpetual.github.io/hrms/`. It is still the default `localhost:3000`, so emailed links go to localhost.

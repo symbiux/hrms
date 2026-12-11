@@ -115,6 +115,26 @@ function liveApi() {
     },
     async decideProfileChange(id, approve, note) { return unwrap(await sb.rpc('decide_profile_change', { p_id: id, p_approve: approve, p_note: note || null })); },
     async fileUrl(bucket, path) { return unwrap(await sb.storage.from(bucket).createSignedUrl(path, 300, { download: true })).signedUrl; },
+    // The file itself (for showing it inside the app instead of downloading it).
+    async fileBytes(bucket, path) { const blob = unwrap(await sb.storage.from(bucket).download(path)); return new Uint8Array(await blob.arrayBuffer()); },
+    // Company letterhead: one row, read by everyone, changed only by HR or the admin (the database enforces this).
+    async getLetterhead() { return unwrap(await sb.from('letterheads').select('template, file_name, file_path, updated_at').eq('id', 1).maybeSingle()); },
+    async saveLetterhead({ template, file }) {
+      const old = unwrap(await sb.from('letterheads').select('file_path').eq('id', 1).maybeSingle());
+      let file_path = old?.file_path || null;
+      if (file) { // keep the original Word or PDF file so HR can download it again
+        file_path = `letterhead/${Date.now()}-${file.name.replace(/[^\w.-]+/g, '_')}`;
+        unwrap(await sb.storage.from('company-docs').upload(file_path, file, { contentType: file.type || undefined }));
+      }
+      const row = unwrap(await sb.from('letterheads').upsert({ id: 1, template, file_name: template.file_name || file?.name || '', file_path, updated_at: new Date().toISOString() }).select('template, file_name, file_path, updated_at').single());
+      if (file && old?.file_path && old.file_path !== file_path) await sb.storage.from('company-docs').remove([old.file_path]);
+      return row;
+    },
+    async removeLetterhead() {
+      const old = unwrap(await sb.from('letterheads').select('file_path').eq('id', 1).maybeSingle());
+      unwrap(await sb.from('letterheads').delete().eq('id', 1));
+      if (old?.file_path) await sb.storage.from('company-docs').remove([old.file_path]);
+    },
     async listNotifications() { return unwrap(await sb.from('notifications').select('*').order('created_at', { ascending: false }).limit(30)); },
     async markNotificationsRead(ids) { if (ids.length) unwrap(await sb.from('notifications').update({ read_at: new Date().toISOString() }).in('id', ids)); },
     async listCompanyDocs() { return unwrap(await sb.from('company_documents').select('*').order('category').order('title')); },
@@ -321,6 +341,15 @@ function demoApi() {
       save(); return clone(x);
     },
     async fileUrl(bucket, path) { const d = (db.companyDocs || []).find((x) => x.file_path === path); return d?.data_url || 'data:text/plain,Demo%20file'; },
+    async fileBytes(bucket, path) { const d = (db.companyDocs || []).find((x) => x.file_path === path); const url = d?.data_url || 'data:text/plain,Demo%20file'; return new Uint8Array(await (await fetch(url)).arrayBuffer()); },
+    async getLetterhead() { await wait(80); return db.letterhead ? clone(db.letterhead) : null; },
+    async saveLetterhead({ template, file }) {
+      requireHr(); await wait();
+      db.letterhead = { template, file_name: template.file_name || file?.name || '', file_path: null, updated_at: new Date().toISOString() };
+      save(); // if the browser's storage is full it stays only until the page reloads
+      return clone(db.letterhead);
+    },
+    async removeLetterhead() { requireHr(); await wait(); db.letterhead = null; save(); },
     async listNotifications() { await wait(80); return clone((db.notes || []).filter((n) => n.employee_id === uid()).sort((a, b) => b.created_at.localeCompare(a.created_at))); },
     async markNotificationsRead(ids) { (db.notes || []).forEach((n) => { if (ids.includes(n.id)) n.read_at = new Date().toISOString(); }); save(); },
     async listCompanyDocs() { await wait(); return clone((db.companyDocs || []).map(({ data_url: _d, ...d }) => d)); },

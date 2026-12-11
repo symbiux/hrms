@@ -77,6 +77,11 @@ function Shell({ initialRecovery, initialAuthError }) {
       const [me, settings, offices, holidays] = await Promise.all([api.me(), api.getSettings().catch(() => DEFAULT_SETTINGS), api.listOffices(), api.listHolidays()]);
       setBase({ me, settings: { ...DEFAULT_SETTINGS, ...settings }, offices, holidays });
       setBrand({ ...DEFAULT_SETTINGS, ...settings });
+      // The company letterhead can be large, so it loads after the app is already on screen.
+      // Payslips, letters and reports pick it up from settings.letterhead.
+      api.getLetterhead()
+        .then((lh) => setBase((b) => (b?.settings ? { ...b, settings: { ...b.settings, letterhead: lh?.template || null, letterhead_info: lh || null } } : b)))
+        .catch(() => setBase((b) => (b?.settings ? { ...b, settings: { ...b.settings, letterhead: null, letterhead_info: null } } : b))); // not set up: plain company heading
     } catch (e) {
       toast.error('Couldn’t load your account', { detail: friendlyError(e) });
       setBase({ me: null, error: e });

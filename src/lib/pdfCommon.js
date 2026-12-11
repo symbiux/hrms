@@ -1,6 +1,7 @@
 // Shared pdf-lib pieces: colours, letterhead band with the company logo and name, tables and footer.
 // Used by salary slips, attendance and leave reports, and HR letters (browser and Node).
 import { PDFDocument, StandardFonts, rgb, LineCapStyle } from 'pdf-lib';
+import { drawTemplate, hasTemplate } from './letterheadDraw.js';
 
 export const A4 = [595.28, 841.89];
 export const M = 40;
@@ -63,8 +64,17 @@ export async function drawLogo(doc, page, x, y, size, logo) {
   page.drawSvgPath('M444.8 195.2 A86 86 0 1 0 444.8 316.8', { x: gx, y: gy, scale: g, borderColor: hex('#8FB0F7'), borderWidth: 40, borderLineCap: LineCapStyle.Round });
 }
 
-/** Company details to print, filtered by Settings → Letterhead ('letter' or 'payslip'). */
+/**
+ * Company details to print, filtered by Settings → Letterhead ('letter' or 'payslip').
+ * When HR has uploaded a letterhead (Settings → Letterhead → Upload), it is passed along as
+ * `template` and used instead of the built-in design — on letters, reports and salary slips alike.
+ */
 export function companyHead(settings = {}, kind = 'letter') {
+  const head = companyFields(settings, kind);
+  if (hasTemplate(settings.letterhead)) Object.defineProperty(head, 'template', { value: settings.letterhead, enumerable: false });
+  return head;
+}
+function companyFields(settings, kind) {
   const fields = (kind === 'payslip' ? settings.payslip_fields : settings.letterhead_fields) || ['name', 'cin', 'gstin'];
   const all = {
     name: settings.legal_name || settings.company_name || 'Perpetual Capital', tagline: settings.tagline, cin: settings.cin, gstin: settings.gstin,
@@ -78,11 +88,30 @@ export function companyHead(settings = {}, kind = 'letter') {
  * a rule, CIN / GSTIN and contact details; a label and title on the right. Returns y below it.
  * `company` may be a name string or a companyHead() object.
  */
+// Lowest y that body text may use on each page (above the footer / the uploaded letterhead's footer).
+const pageBottoms = new WeakMap();
+/** The lowest point body text may reach on this page (PDF points from the bottom). */
+export const contentBottom = (page) => pageBottoms.get(page) ?? 80;
+
 export async function letterhead(doc, page, f, { company, head, logo, label, title }) {
   const h = head || (typeof company === 'object' && company) || { name: company || 'Perpetual Capital' };
   const { width, height } = page.getSize();
   const p = pen(page, f);
   const INDIGO = hex('#3B3394');
+  if (h.template) {
+    // Uploaded letterhead: draw it, then the document's label and title on one line under it.
+    const area = await drawTemplate(doc, page, h.template, doc.getPages().indexOf(page));
+    pageBottoms.set(page, area.bottom + 48);
+    let y = area.top - 4;
+    if (label || title) {
+      y -= 12;
+      if (label) p.text(label.toUpperCase(), M, y, { font: f.bold, size: 9, color: INDIGO });
+      if (title) p.right(title, width - M, y - 1, { font: f.bold, size: 14, color: C.INK });
+      y -= 10;
+      page.drawLine({ start: { x: M, y }, end: { x: width - M, y }, thickness: 0.8, color: C.LINE });
+    }
+    return y - 6;
+  }
   const top = height - 34;
   const size = 56;
   await drawLogo(doc, page, M, top - size, size, logo);
@@ -113,12 +142,14 @@ export async function letterhead(doc, page, f, { company, head, logo, label, tit
   return bottom - 6;
 }
 
+/** Small print at the bottom of a page; sits just above an uploaded letterhead's footer when there is one. */
 export function footer(page, f, left, right = '') {
   const { width } = page.getSize();
   const p = pen(page, f);
-  page.drawLine({ start: { x: M, y: 56 }, end: { x: width - M, y: 56 }, thickness: 0.6, color: C.LINE });
-  p.text(left, M, 40, { size: 8.5, color: C.MUTED });
-  if (right) p.right(right, width - M, 40, { size: 8.5, color: C.MUTED });
+  const base = pageBottoms.has(page) ? pageBottoms.get(page) - 56 : 24; // just above the letterhead's own footer
+  page.drawLine({ start: { x: M, y: base + 32 }, end: { x: width - M, y: base + 32 }, thickness: 0.6, color: C.LINE });
+  p.text(left, M, base + 16, { size: 8.5, color: C.MUTED });
+  if (right) p.right(right, width - M, base + 16, { size: 8.5, color: C.MUTED });
 }
 
 /**
@@ -141,7 +172,7 @@ export async function table(ctx, { y, cols, rows, rowH = 18, size = 8.5, rowStyl
   };
   y = head(y);
   for (let i = 0; i < rows.length; i++) {
-    if (y < 80) { page = await ctx.newPage(); y = head(ctx.top); }
+    if (y < contentBottom(page)) { page = await ctx.newPage(); y = head(ctx.top); }
     const p = pen(page, f);
     const st = rowStyle?.(i) || {};
     if (st.fill) page.drawRectangle({ x: M, y: y - 5, width: page.getSize().width - 2 * M, height: rowH, color: st.fill });

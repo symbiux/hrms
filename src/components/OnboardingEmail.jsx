@@ -44,7 +44,7 @@ export default function OnboardingEmail({ employee, onClose }) {
       footer={<><button className="btn-ghost" onClick={onClose}>Not now</button><button className="btn-primary" onClick={send} disabled={busy}><Send className="w-4 h-4" />{busy ? 'Queuing…' : 'Send email'}</button></>}>
       <div className="space-y-4 pb-2">
         <TextInput label="Subject" name="ob-subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
-        <Field label="Message" htmlFor="ob-body" hint="Edit freely. The default text is set in Settings → On-boarding email."><textarea id="ob-body" className="input py-2.5 min-h-[260px] leading-relaxed" value={body} onChange={(e) => setBody(e.target.value)} /></Field>
+        <Field label="Message" htmlFor="ob-body" hint={`Edit freely. The default text is set in Settings → On-boarding email.${settings.letterhead ? ' It is sent with your company letterhead at the top and bottom.' : ''}`}><textarea id="ob-body" className="input py-2.5 min-h-[260px] leading-relaxed" value={body} onChange={(e) => setBody(e.target.value)} /></Field>
         <div>
           <div className="label">Attach documents</div>
           {!docs ? <p className="hint">Loading…</p> : docs.length === 0 ? <p className="hint">No documents uploaded yet. Add them in Policies to send them here.</p> : (

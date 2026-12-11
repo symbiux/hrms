@@ -6,22 +6,23 @@ import { parseMonth, daysInMonth, todayIST } from './dates.js';
 const r2 = (n) => Math.round(n * 100) / 100;
 
 /**
- * Net pay = monthly salary × paid days ÷ days in month + bonus + incentive − other deduction
+ * Net pay = monthly salary × paid days ÷ days in month + bonus + incentive + travel expense − other deduction
  * Paid days = days in month − loss-of-pay days
  * Loss-of-pay days: absent = 1, half day = 0.5, unpaid leave = 1, each day before joining = 1.
+ * Travel expense is a reimbursement: it is paid in full and is not reduced for loss-of-pay days.
  */
-export function computePay({ salary, daysInMonth: dim, lopDays, bonus = 0, incentive = 0, otherDeduction = 0 }) {
+export function computePay({ salary, daysInMonth: dim, lopDays, bonus = 0, incentive = 0, travel = 0, otherDeduction = 0 }) {
   const s = Number(salary) || 0;
   const paidDays = Math.max(0, dim - lopDays);
   const earned = Math.round((s * paidDays) / dim);
   const lopAmount = s - earned;
-  const b = Number(bonus) || 0, i = Number(incentive) || 0, o = Number(otherDeduction) || 0;
+  const b = Number(bonus) || 0, i = Number(incentive) || 0, t = Number(travel) || 0, o = Number(otherDeduction) || 0;
   return {
     salary: s, paidDays, lopDays, earned, lopAmount,
-    bonus: b, incentive: i, otherDeduction: o,
-    totalEarnings: r2(s + b + i),
+    bonus: b, incentive: i, travel: t, otherDeduction: o,
+    totalEarnings: r2(s + b + i + t),
     totalDeductions: r2(lopAmount + o),
-    net: r2(earned + b + i - o),
+    net: r2(earned + b + i + t - o),
   };
 }
 
@@ -34,11 +35,11 @@ export function buildPayslip({ employee, ym, attendance, leaves, holidays, setti
     salary: employee.monthly_salary,
     daysInMonth: daysInMonth(y, m),
     lopDays: summary.lop_days,
-    bonus: adjustment?.bonus, incentive: adjustment?.incentive, otherDeduction: adjustment?.other_deduction,
+    bonus: adjustment?.bonus, incentive: adjustment?.incentive, travel: adjustment?.travel_expense, otherDeduction: adjustment?.other_deduction,
   });
   const aad = String(employee.aadhaar || '').replace(/\D/g, '');
   return {
-    version: 1,
+    version: 2, // 2 = adds the travel expense line
     month: ym,
     company: { name: settings.company_name || 'Perpetual Capital', address: settings.company_address || '' },
     employee: {
@@ -53,6 +54,7 @@ export function buildPayslip({ employee, ym, attendance, leaves, holidays, setti
       { label: 'Monthly salary', amount: pay.salary },
       { label: 'Bonus', amount: pay.bonus },
       { label: 'Incentive', amount: pay.incentive },
+      { label: 'Travel expense', amount: pay.travel },
     ],
     deductions: [
       { label: `Loss of pay (${summary.lop_days} day${summary.lop_days === 1 ? '' : 's'})`, amount: pay.lopAmount },

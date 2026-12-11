@@ -73,7 +73,7 @@ export function payrollWorkbook({ ym, slips }) {
     'Employee ID': s.employee.emp_code, Name: s.employee.full_name, Department: s.employee.department,
     PAN: s.employee.pan, 'Monthly salary': s.earnings[0].amount, 'Days in month': s.days_in_month,
     'LOP days': s.lop_days, 'Paid days': s.paid_days, 'Earned salary': s.earnings[0].amount - s.deductions[0].amount,
-    Bonus: s.earnings[1].amount, Incentive: s.earnings[2].amount, 'Other deduction': s.deductions[1].amount,
+    Bonus: s.earnings[1].amount, Incentive: s.earnings[2].amount, 'Travel expense': s.earnings[3]?.amount || 0, 'Other deduction': s.deductions[1].amount,
     'Net pay': s.net_pay,
   }));
   rows.push({ 'Employee ID': '', Name: 'Total', 'Net pay': rows.reduce((a, r) => a + r['Net pay'], 0) });

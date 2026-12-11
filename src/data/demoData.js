@@ -118,7 +118,7 @@ export function makeDemoData(today = todayIST()) {
 
   const lm = prevMonth(monthOf(today));
   const adjustments = [
-    { employee_id: 'emp-rohan', month: lm + '-01', bonus: 0, incentive: 6500, other_deduction: 0, note: 'Q3 sales incentive' },
+    { employee_id: 'emp-rohan', month: lm + '-01', bonus: 0, incentive: 6500, travel_expense: 1850, other_deduction: 0, note: 'Q3 sales incentive' },
     { employee_id: 'emp-vikram', month: lm + '-01', bonus: 25000, incentive: 0, other_deduction: 0, note: 'Performance bonus' },
     { employee_id: 'emp-farhan', month: lm + '-01', bonus: 0, incentive: 0, other_deduction: 2000, note: 'Salary advance recovery' },
   ];

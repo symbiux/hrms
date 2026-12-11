@@ -12,6 +12,7 @@
 //   RESEND=true      email again even if this month's slip was already emailed
 //   DRY_RUN=true     write PDFs to OUT_DIR only — no database writes, no emails
 //   OUT_DIR          folder for dry-run PDFs (default ./payslips-out)
+//   LETTERHEAD_JSON  optional: with demo data, a saved letterhead (JSON file) to try out
 // With DRY_RUN=true and no SUPABASE_URL, the built-in demo data is used.
 
 import { mkdir, writeFile, appendFile } from 'node:fs/promises';
@@ -24,6 +25,7 @@ import { companyHead } from '../src/lib/pdfCommon.js';
 import { leavePdf } from '../src/lib/reportPdf.js';
 import { leaveSummary, leaveLedger } from '../src/lib/leave.js';
 import { inr, amountInWords } from '../src/lib/money.js';
+import { emailLetterhead } from '../src/lib/emailLetterhead.js';
 
 const env = process.env;
 const flag = (v) => /^(1|true|yes)$/i.test(String(v || '').trim());
@@ -57,7 +59,7 @@ async function loadFromSupabase() {
   };
   const one = async (q) => { const { data, error } = await q; if (error) throw new Error(error.message); return data; };
   const workedDays = await all(() => sb.from('attendance').select('employee_id, work_date, in_time').not('in_time', 'is', null));
-  const [settings, employees, attendance, leaves, holidays, adjustments, payslips] = await Promise.all([
+  const [settings, employees, attendance, leaves, holidays, adjustments, payslips, letterhead] = await Promise.all([
     one(sb.from('settings').select('*').eq('id', 1).single()),
     all(() => sb.from('employees').select('*').order('emp_code')),
     all(() => sb.from('attendance').select('*').gte('work_date', monthStart(MONTH)).lte('work_date', monthEnd(MONTH))),
@@ -65,9 +67,11 @@ async function loadFromSupabase() {
     all(() => sb.from('holidays').select('*')),
     all(() => sb.from('salary_adjustments').select('*').eq('month', monthStart(MONTH))),
     all(() => sb.from('payslips').select('id, employee_id, emailed_at').eq('month', monthStart(MONTH))),
+    // The letterhead HR uploaded; if the table isn't there yet the slips use the plain company heading.
+    sb.from('letterheads').select('template').eq('id', 1).maybeSingle().then((r) => r.data?.template || null, () => null),
   ]);
   return {
-    settings, employees, attendance, leaves, holidays, adjustments, payslips, workedDays,
+    settings: { ...settings, letterhead }, employees, attendance, leaves, holidays, adjustments, payslips, workedDays,
     async save(slip, emp) {
       const { data, error } = await sb.from('payslips').upsert({ employee_id: emp.id, month: monthStart(MONTH), data: slip, net_pay: slip.net_pay, updated_at: new Date().toISOString() }, { onConflict: 'employee_id,month' }).select('id').single();
       if (error) throw new Error(`Saving payslip failed: ${error.message}`);
@@ -84,7 +88,9 @@ async function loadFromSupabase() {
 async function loadDemo() {
   const { makeDemoData } = await import('../src/data/demoData.js');
   const d = makeDemoData();
-  return { ...d, payslips: [], workedDays: d.attendance, save: async () => 0, markEmailed: async () => {} };
+  // LETTERHEAD_JSON: optional saved letterhead (JSON) to try out with the demo data
+  const letterhead = env.LETTERHEAD_JSON ? JSON.parse(await (await import('node:fs/promises')).readFile(env.LETTERHEAD_JSON, 'utf8')) : null;
+  return { ...d, settings: { ...d.settings, letterhead }, payslips: [], workedDays: d.attendance, save: async () => 0, markEmailed: async () => {} };
 }
 
 // ------------------------------------------------------------------ email
@@ -106,7 +112,7 @@ async function makeMailer() {
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-function emailBody(slip, settings, app) {
+function emailBody(slip, settings, app, lh = emailLetterhead(null)) {
   const [appMain, appLast] = app.split(/\s+/).length > 1 ? [app.split(/\s+/).slice(0, -1).join(' '), app.split(/\s+/).at(-1)] : [app, ''];
   const first = slip.employee.full_name.split(' ')[0];
   const month = monthLabel(slip.month);
@@ -128,7 +134,7 @@ Sent by ${app}`;
   const html = `<!doctype html><html><body style="margin:0;background:#F3F5F9;font-family:Segoe UI,Arial,sans-serif;color:#121A2B">
 <table width="100%" cellpadding="0" cellspacing="0" style="background:#F3F5F9;padding:24px 12px"><tr><td align="center">
 <table width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#fff;border-radius:16px;overflow:hidden;border:1px solid #E3E7EE">
-<tr><td style="background:#15233F;padding:20px 28px;color:#fff;font-size:17px"><b>${esc(appMain)}</b> <span style="color:#AFC3F5">${esc(appLast)}</span></td></tr>
+${lh.header || `<tr><td style="background:#15233F;padding:20px 28px;color:#fff;font-size:17px"><b>${esc(appMain)}</b> <span style="color:#AFC3F5">${esc(appLast)}</span></td></tr>`}
 <tr><td style="padding:28px">
 <p style="margin:0 0 14px;font-size:15px">Dear ${esc(first)},</p>
 <p style="margin:0 0 20px;font-size:15px;line-height:1.5">Please find attached your salary slip for <b>${esc(month)}</b> and your leave report.</p>
@@ -141,6 +147,7 @@ Sent by ${app}`;
 <p style="margin:24px 0 0;font-size:15px">Warm regards,<br>HR Team, ${esc(company)}</p>
 </td></tr>
 <tr><td style="padding:14px 28px;border-top:1px solid #E3E7EE;font-size:12px;color:#8B93A1">Sent by ${esc(app)} · This is an automated email with your confidential salary details.</td></tr>
+${lh.footer}
 </table></td></tr></table></body></html>`;
   return { text, html };
 }
@@ -157,6 +164,7 @@ const settings = { ...DEFAULT_SETTINGS, ...db.settings };
 const APP = (settings.app_name || PRODUCT_NAME).trim();
 const BRAND = { name: APP, logo: settings.logo_data || '', head: companyHead(settings, 'payslip') };
 const LETTER_HEAD = companyHead(settings, 'letter');
+const EMAIL_LH = emailLetterhead(settings.letterhead); // letterhead pictures for the email (none if not uploaded)
 const leaveReport = async (emp) => leavePdf({
   employee: emp, brand: BRAND, company: settings.company_name, head: LETTER_HEAD, settings, leaves: db.leaves.filter((l) => l.employee_id === emp.id),
   summary: leaveSummary({ employee: emp, leaves: db.leaves, settings, holidays: db.holidays, attendance: db.workedDays }),
@@ -191,6 +199,7 @@ for (const emp of people) {
     if (DRY) {
       await writeFile(path.join(OUT, file), pdf);
       await writeFile(path.join(OUT, `Leave-report-${emp.emp_code}-${MONTH}.pdf`), await leaveReport(emp));
+      await writeFile(path.join(OUT, `Email-${emp.emp_code}-${MONTH}.html`), emailBody(slip, settings, APP, EMAIL_LH).html); // to check how the email looks
       log(`✓ ${emp.emp_code} ${emp.full_name.padEnd(22)} ${String(slip.paid_days).padStart(4)}/${slip.days_in_month} days  net ${inr(slip.net_pay, { symbol: 'Rs. ' }).padStart(14)}  → ${path.join(OUT, file)}`);
       results.push({ emp, slip, status: 'written' });
       continue;
@@ -198,7 +207,7 @@ for (const emp of people) {
     const id = await db.save(slip, emp);
     if (!emp.email) throw new Error('no email address on file');
     if (sentCount > 0) await sleep(GAP_MS);
-    const { text, html } = emailBody(slip, settings, APP);
+    const { text, html } = emailBody(slip, settings, APP, EMAIL_LH);
     try {
       await mailer.sendMail({
         from: { name: APP, address: from },
@@ -207,7 +216,8 @@ for (const emp of people) {
         subject: `${APP} — Salary slip for ${monthLabel(MONTH)}`,
         text, html,
         attachments: [{ filename: file, content: Buffer.from(pdf), contentType: 'application/pdf' },
-          { filename: `Leave-report-${emp.emp_code}-${MONTH}.pdf`, content: Buffer.from(await leaveReport(emp)), contentType: 'application/pdf' }],
+          { filename: `Leave-report-${emp.emp_code}-${MONTH}.pdf`, content: Buffer.from(await leaveReport(emp)), contentType: 'application/pdf' },
+          ...EMAIL_LH.attachments],
       });
       sentCount++;
       await db.markEmailed(id, null);

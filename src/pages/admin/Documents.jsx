@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FileText, Eye, Download, RotateCcw, FolderOpen } from 'lucide-react';
 import { useApp } from '../../components/AppContext.jsx';
 import { useAsync } from '../../components/hooks.js';
@@ -10,7 +10,8 @@ import Modal from '../../components/Modal.jsx';
 import { api, friendlyError } from '../../data/api.js';
 import { LETTER_TYPES, letterType, letterSubject, refNo } from '../../lib/letters.js';
 import { todayIST, fmtDate } from '../../lib/dates.js';
-import { saveBytes, pdfUrl } from '../../components/download.js';
+import { saveBytes } from '../../components/download.js';
+import { DocPreview } from '../../components/DocViewer.jsx';
 
 const fileName = (letter) => `${letter.title.replace(/[^\w]+/g, '-')}-${letter.to.emp_code}-${letter.date}.pdf`;
 
@@ -30,7 +31,6 @@ export default function Documents() {
   const [edited, setEdited] = useState(false);
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
-  const urlRef = useRef(null);
 
   const type = letterType(typeId);
   const people = (emps.data || []).filter((e) => e.active || e.id === empId);
@@ -55,9 +55,7 @@ export default function Documents() {
   const render = async (l) => (await import('../../lib/letterPdf.js')).letterPdf({ letter: l, company, brand, head: companyHead(settings, 'letter') });
   const doPreview = async () => {
     try {
-      const bytes = await render(letter);
-      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-      urlRef.current = pdfUrl(bytes); setPreview({ url: urlRef.current, bytes });
+      setPreview({ bytes: await render(letter) });
     } catch (e) { toast.error('Couldn’t create the PDF', { detail: friendlyError(e) }); }
   };
   const issue = async () => {
@@ -158,7 +156,7 @@ export default function Documents() {
 
       <Modal open={!!preview} onClose={() => setPreview(null)} wide title={`${type.name} — preview`} subtitle={emp?.full_name}
         footer={<><button className="btn-ghost" onClick={() => setPreview(null)}>Keep editing</button><button className="btn-primary" onClick={issue} disabled={busy}><Download className="w-4 h-4" />{busy ? 'Saving…' : 'Save & download'}</button></>}>
-        {preview && <iframe title="Document preview" src={preview.url} className="w-full h-[62dvh] rounded-xl border border-line bg-white" />}
+        {preview && <DocPreview bytes={preview.bytes} name={letter ? fileName(letter) : 'letter.pdf'} />}
       </Modal>
     </div>
   );

@@ -8,6 +8,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createClient } from '@supabase/supabase-js';
 import nodemailer from 'nodemailer';
+import { wrapWithLetterhead } from '../src/lib/emailLetterhead.js';
 
 const env = process.env;
 const run = promisify(execFile);
@@ -21,6 +22,9 @@ if (!env.SMTP_USER || !env.SMTP_PASS) { console.error('✖ SMTP_USER and SMTP_PA
 
 const { data: settings } = await sb.from('settings').select('*').eq('id', 1).single();
 const app = settings?.app_name || 'Perpetual Capital HRMS';
+// The company letterhead HR uploaded (if any): its pictures go at the top and bottom of every email.
+const { data: lh } = await sb.from('letterheads').select('template').eq('id', 1).maybeSingle(); // no table yet → no letterhead
+const letterhead = lh?.template || null;
 const mailer = nodemailer.createTransport({ host: 'smtp.office365.com', port: 587, secure: false, requireTLS: true, auth: { user: env.SMTP_USER, pass: env.SMTP_PASS }, tls: { minVersion: 'TLSv1.2' } });
 await mailer.verify();
 const mark = (id, patch) => sb.from('outbox').update(patch).eq('id', id);
@@ -38,10 +42,11 @@ for (const job of jobs) {
         if (e) throw new Error(`Attachment ${a.filename}: ${e.message}`);
         attachments.push({ filename: a.filename, content: Buffer.from(await data.arrayBuffer()) });
       }
+      const branded = p.html ? wrapWithLetterhead(p.html, letterhead) : { html: p.html, attachments: [] };
       await mailer.sendMail({
         from: { name: p.app_name || app, address: env.MAIL_FROM || env.SMTP_USER },
         to: p.to_name ? { name: p.to_name, address: p.to } : p.to,
-        replyTo: settings?.hr_email || undefined, subject: p.subject, text: p.text, html: p.html, attachments,
+        replyTo: settings?.hr_email || undefined, subject: p.subject, text: p.text, html: branded.html, attachments: [...attachments, ...branded.attachments],
       });
       console.log(`✓ #${job.id} email to ${p.to}`);
     } else if (job.kind === 'payslips') {

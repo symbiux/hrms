@@ -282,3 +282,35 @@ do $$ declare r json; begin
 end $$;
 commit;
 select 'ok: short Saturdays, auto-unpaid, worked-on-leave, regularisation, profile change, notifications, work modes, grace' as test;
+-- v4: letterhead — only HR or the admin may upload or change it; everyone can read it
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
+do $$ begin
+  begin insert into letterheads (template, file_name) values ('{"version":1}', 'mine.docx'); raise exception 'FAIL: employee uploaded a letterhead';
+  exception when insufficient_privilege then null; end;
+  begin insert into salary_adjustments (employee_id, month, travel_expense) values (current_employee_id(), '2026-11-01', 500); raise exception 'FAIL: employee set own travel expense';
+  exception when insufficient_privilege then null; end;
+end $$;
+commit;
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+do $$ begin
+  insert into letterheads (template, file_name) values ('{"version":1,"kind":"docx"}', 'Letterhead.docx');
+  insert into salary_adjustments (employee_id, month, travel_expense) select id, '2026-11-01', 2400 from employees where emp_code = 'PC002';
+  assert (select travel_expense from salary_adjustments where month = '2026-11-01' and employee_id = (select id from employees where emp_code = 'PC002')) = 2400, 'FAIL: travel expense';
+end $$;
+commit;
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
+do $$ declare n int; begin
+  assert (select file_name from letterheads where id = 1) = 'Letterhead.docx', 'FAIL: employee cannot read the letterhead';
+  update letterheads set file_name = 'changed'; get diagnostics n = row_count;
+  assert n = 0, 'FAIL: employee changed the letterhead';
+  delete from letterheads; get diagnostics n = row_count;
+  assert n = 0, 'FAIL: employee removed the letterhead';
+end $$;
+commit;
+select 'ok: letterhead (HR/admin only), travel expense' as test;

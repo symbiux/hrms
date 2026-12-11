@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { MapPin, Plus, Trash2, Crosshair, ExternalLink, CalendarPlus, Building2, ImageUp, RotateCcw, FileSpreadsheet } from 'lucide-react';
 import ImportDialog from '../../components/ImportDialog.jsx';
+import LetterheadSettings from '../../components/LetterheadSettings.jsx';
 import { DefaultMark } from '../../components/Logo.jsx';
 import { fileToLogo, splitName, DEFAULT_APP_NAME } from '../../components/Brand.jsx';
 import { useApp } from '../../components/AppContext.jsx';
@@ -213,7 +214,8 @@ export default function Settings() {
           </div>
           <div className="pt-5 border-t border-line/70">
             <h2 className="section-title">Letterhead</h2>
-            <p className="hint !mt-0.5">Choose what is printed at the top of letters and reports, and of salary slips. Your logo is always shown.</p>
+            <LetterheadSettings />
+            <p className="hint mt-4">Without an uploaded letterhead, choose what is printed at the top of letters and reports, and of salary slips. Your logo is always shown.</p>
             {[['letterhead_fields', 'Letters and reports'], ['payslip_fields', 'Salary slips']].map(([key, label]) => (
               <Field key={key} label={label} className="mt-3">
                 <div className="flex flex-wrap gap-1.5">

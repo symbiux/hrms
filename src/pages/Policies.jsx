@@ -5,6 +5,8 @@ import { useAsync } from '../components/hooks.js';
 import { useToast } from '../components/Toast.jsx';
 import { PageHeader, ErrorNote, SkeletonRows, EmptyState, TextInput, Select, Toggle } from '../components/ui.jsx';
 import Modal from '../components/Modal.jsx';
+import DocViewer from '../components/DocViewer.jsx';
+import { saveBytes } from '../components/download.js';
 import { api, friendlyError } from '../data/api.js';
 import { fmtDate } from '../lib/dates.js';
 import { isHrRole } from '../lib/roles.js';
@@ -58,12 +60,12 @@ export default function Policies() {
   const isHr = isHrRole(me.role); // HR and the admin can upload and edit documents
   const docs = useAsync(() => api.listCompanyDocs(), []);
   const [edit, setEdit] = useState(null);
+  const [view, setView] = useState(null); // the document open in the viewer
   const groups = POLICY_CATEGORIES.map((c) => [c, (docs.data || []).filter((d) => d.category === c)]).filter(([, l]) => l.length);
 
   const download = async (d) => {
     try {
-      const url = await api.fileUrl('company-docs', d.file_path);
-      const a = document.createElement('a'); a.href = url; a.download = d.file_name; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+      saveBytes(await api.fileBytes('company-docs', d.file_path), d.file_name);
       toast.success('Downloading', { detail: d.title });
     } catch (e) { toast.error('Couldn’t download', { detail: friendlyError(e) }); }
   };
@@ -74,7 +76,7 @@ export default function Policies() {
 
   return (
     <div>
-      <PageHeader title="Policies" subtitle="Company rules, policies and on-boarding documents. Download any time."
+      <PageHeader title="Policies" subtitle="Company rules, policies and on-boarding documents. Tap one to read it, or download it."
         actions={isHr && <button className="btn-primary" onClick={() => setEdit({ title: '', category: POLICY_CATEGORIES[0], onboarding: false })}><Upload className="w-4 h-4" />Upload document</button>} />
       <ErrorNote error={docs.error} onRetry={docs.reload} />
       {!docs.data ? <div className="card p-5"><SkeletonRows rows={4} /></div> : groups.length === 0 ? (
@@ -90,7 +92,7 @@ export default function Policies() {
                 {list.map((d) => (
                   <li key={d.id} className="flex items-center gap-3 px-5 py-3 min-h-[64px]">
                     <div className="w-10 h-10 rounded-xl bg-cobalt-50 dark:bg-cobalt/15 text-cobalt dark:text-cobalt-300 flex items-center justify-center shrink-0"><FileText className="w-5 h-5" /></div>
-                    <div className="flex-1 min-w-0"><div className="font-medium truncate">{d.title}</div><div className="text-[13px] text-muted truncate">{d.file_name} · {size(d.size_bytes)} · {fmtDate(d.created_at?.slice(0, 10))}{isHr && d.onboarding ? ' · sent with on-boarding' : ''}</div></div>
+                    <button type="button" className="flex-1 min-w-0 text-left min-h-[44px]" onClick={() => setView(d)} aria-label={`Open ${d.title}`}><div className="font-medium truncate">{d.title}</div><div className="text-[13px] text-muted truncate">{d.file_name} · {size(d.size_bytes)} · {fmtDate(d.created_at?.slice(0, 10))}{isHr && d.onboarding ? ' · sent with on-boarding' : ''}</div></button>
                     <button className="btn-icon" onClick={() => download(d)} aria-label={`Download ${d.title}`}><Download className="w-5 h-5" /></button>
                     {isHr && <><button className="btn-icon" onClick={() => setEdit({ ...d })} aria-label={`Edit ${d.title}`}><Pencil className="w-[18px] h-[18px]" /></button><button className="btn-icon hover:!text-absent" onClick={() => remove(d)} aria-label={`Remove ${d.title}`}><Trash2 className="w-[18px] h-[18px]" /></button></>}
                   </li>
@@ -101,6 +103,8 @@ export default function Policies() {
         </div>
       )}
       {edit && <DocForm doc={edit} onClose={() => setEdit(null)} onSaved={docs.reload} />}
+      <DocViewer open={!!view} onClose={() => setView(null)} title={view?.title || ''} subtitle={view?.category} name={view?.file_name || 'document'}
+        load={() => api.fileBytes('company-docs', view.file_path)} />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download, FileText, Wallet, Mail } from 'lucide-react';
+import { Download, FileText, Wallet, Mail, Eye } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useApp } from '../components/AppContext.jsx';
 import { useAsync } from '../components/hooks.js';
@@ -11,6 +11,7 @@ import { inr } from '../lib/money.js';
 import { saveBytes } from '../components/download.js';
 import { companyHead } from '../lib/pdfCommon.js';
 import { useBrand } from '../components/Brand.jsx';
+import DocViewer from '../components/DocViewer.jsx';
 
 export async function downloadSlip(slip, brand) {
   const { payslipPdf, payslipFileName } = await import('../lib/payslipPdf.js');
@@ -23,12 +24,22 @@ export default function Payslips() {
   const brand = useBrand();
   const slips = useAsync(() => api.listPayslips({ employeeId: me.id }), [me.id]);
   const [busy, setBusy] = useState(null);
+  const [view, setView] = useState(null); // { slip, bytes, name } shown in the in-app viewer
   const latest = slips.data?.[0];
 
   const dl = async (p) => {
     setBusy(p.id);
     try { await downloadSlip(p.data, { ...brand, head: companyHead(settings, 'payslip') }); toast.success('Payslip downloaded', { detail: monthLabel(p.data.month) }); }
     catch (e) { toast.error('Couldn’t create the PDF', { detail: friendlyError(e) }); } finally { setBusy(null); }
+  };
+
+  // Shows the slip inside the app (phones can't open PDFs in the page), with Download and Share.
+  const open = async (p) => {
+    setBusy(p.id);
+    try {
+      const { payslipPdf, payslipFileName } = await import('../lib/payslipPdf.js');
+      setView({ slip: p.data, bytes: await payslipPdf(p.data, { ...brand, head: companyHead(settings, 'payslip') }), name: payslipFileName(p.data) });
+    } catch (e) { toast.error('Couldn’t create the PDF', { detail: friendlyError(e) }); } finally { setBusy(null); }
   };
 
   return (
@@ -47,7 +58,10 @@ export default function Payslips() {
                 <div className="font-display font-extrabold text-[44px] sm:text-[56px] leading-none mt-2 tracking-tight"><CountUp value={latest.data.net_pay} format={(v) => inr(v)} /></div>
                 <div className="text-muted text-[14px] mt-3 num">{latest.data.paid_days} of {latest.data.days_in_month} days paid{latest.data.lop_days ? ` · ${latest.data.lop_days} loss of pay` : ''}{latest.emailed_at ? ` · emailed ${fmtDate(latest.emailed_at.slice(0, 10))}` : ''}</div>
               </div>
-              <button className="btn-navy" onClick={() => dl(latest)} disabled={busy === latest.id}><Download className="w-4 h-4" />{busy === latest.id ? 'Preparing…' : 'Download PDF'}</button>
+              <div className="flex flex-wrap gap-2">
+                <button className="btn-outline" onClick={() => open(latest)} disabled={busy === latest.id}><Eye className="w-4 h-4" />View</button>
+                <button className="btn-navy" onClick={() => dl(latest)} disabled={busy === latest.id}><Download className="w-4 h-4" />{busy === latest.id ? 'Preparing…' : 'Download PDF'}</button>
+              </div>
             </div>
             <div className="grid sm:grid-cols-2 gap-x-8 gap-y-1 mt-6 pt-5 border-t border-line/70 text-[14px] num">
               {[...latest.data.earnings.filter((e) => e.amount), ...latest.data.deductions.filter((d) => d.amount).map((d) => ({ ...d, neg: true }))].map((r) => (
@@ -66,6 +80,7 @@ export default function Payslips() {
                     <div className="text-[13px] text-muted num flex items-center gap-1.5">{p.data.paid_days}/{p.data.days_in_month} days{p.emailed_at && <><span>·</span><Mail className="w-3.5 h-3.5" />emailed</>}</div>
                   </div>
                   <div className="font-display font-bold num text-right">{inr(p.net_pay)}</div>
+                  <button className="btn-icon" onClick={() => open(p)} aria-label={`View ${monthLabel(p.data.month)} payslip`} disabled={busy === p.id}><Eye className="w-5 h-5" /></button>
                   <button className="btn-icon" onClick={() => dl(p)} aria-label={`Download ${monthLabel(p.data.month)} payslip`} disabled={busy === p.id}><Download className="w-5 h-5" /></button>
                 </li>
               ))}
@@ -73,6 +88,7 @@ export default function Payslips() {
           </section>
         </>
       )}
+      <DocViewer open={!!view} onClose={() => setView(null)} title={view ? `Salary slip — ${monthLabel(view.slip.month)}` : ''} bytes={view?.bytes} name={view?.name || 'payslip.pdf'} />
     </div>
   );
 }

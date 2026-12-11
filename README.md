@@ -222,6 +222,16 @@ In short, each day is worth `monthly salary ÷ days in month`. A **half day cost
 
 ---
 
+## Android app
+
+The app is built so that one set of code can serve both the website and a future Android app:
+
+- **All the rules live in one place.** Pay, leave and attendance calculations are in `src/lib/`, and the data and its security rules are in the Supabase database. The website and the Android app would both use exactly these.
+- **The Android app would be this same web app, wrapped.** A tool called Capacitor puts the built website (`dist/`) inside an Android app. When the code changes, you build once and both the website and the Android app get the change. Nothing has to be written twice.
+- **Phone-friendly already.** Screens are made for phones first, documents (PDF, Word, Excel) open inside the app instead of needing another app, and files are saved or shared through one helper (`src/components/download.js`). That helper is the only part that would change for Android, so files go to the phone's Downloads and share sheet.
+
+Steps when you're ready (a developer can do this in a day): `npm install @capacitor/core @capacitor/cli @capacitor/android`, `npx cap init`, set `webDir` to `dist`, `npm run build`, `npx cap add android`, then open the project in Android Studio to make the Play Store file.
+
 ## For developers
 
 ```

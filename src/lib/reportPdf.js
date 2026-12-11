@@ -1,5 +1,5 @@
 // Attendance and leave-tracker PDFs on the company letterhead.
-import { A4, M, C, newDoc, pen, letterhead, footer, table } from './pdfCommon.js';
+import { A4, M, C, newDoc, pen, letterhead, footer, table, contentBottom } from './pdfCommon.js';
 import { STATUS } from './attendance.js';
 import { monthLabel, fmtDate, fmtTime, fmtHours, dayName, todayIST } from './dates.js';
 
@@ -67,7 +67,7 @@ export async function attendancePdf({ ym, people, brand, company, head, settings
   ctx.label = 'Attendance report'; ctx.heading = monthLabel(ym);
   const office = (id) => offices.find((o) => o.id === id)?.name || '';
   for (const [idx, { employee: e, days, summary: s }] of people.entries()) {
-    if (idx === 0 || ctx.y < 260) { await ctx.newPage(); ctx.y = ctx.top; } else ctx.y -= 10;
+    if (idx === 0 || ctx.y < contentBottom(ctx.page) + 180) { await ctx.newPage(); ctx.y = ctx.top; } else ctx.y -= 10;
     let page = ctx.page, p = pen(page, ctx.f);
     let y = ctx.y;
     p.text(e.full_name, M, y, { font: ctx.f.bold, size: 14 });
@@ -122,7 +122,7 @@ export async function leavePdf({ employee: e, summary: b, ledger, leaves, brand,
     cols: [{ label: 'Month', w: 155 }, { label: 'Opening', w: 90, align: 'right' }, { label: 'Added', w: 90, align: 'right' }, { label: 'Used', w: 90, align: 'right' }, { label: 'Closing', w: 90, align: 'right' }],
   });
   page = r.page; y = r.y - 14;
-  if (y < 140) { page = await ctx.newPage(); y = ctx.top; }
+  if (y < contentBottom(page) + 60) { page = await ctx.newPage(); y = ctx.top; }
   pen(page, ctx.f).text('Leave requests', M, y, { font: ctx.f.bold, size: 11 });
   const label = { pending: 'Waiting for HR', approved: 'Approved', rejected: 'Rejected', cancelled: 'Cancelled' };
   await table(ctx, {
