@@ -35,7 +35,7 @@ export default function OnboardingEmail({ employee, onClose }) {
     try {
       const html = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:15px;line-height:1.55;color:#121A2B;max-width:600px">${esc(body).replace(/\n/g, '<br>')}</div>`;
       await api.queueEmail({ to: employee.email, to_name: employee.full_name, subject, text: body, html, attachments: (docs || []).filter((d) => picked.includes(d.id)).map((d) => ({ bucket: 'company-docs', path: d.file_path, filename: d.file_name })), app_name: brand.name, purpose: 'onboarding', employee_id: employee.id });
-      toast.success('On-boarding email queued', { detail: `To ${employee.email} — it goes out within about 10 minutes.` });
+      toast.success('On-boarding email queued', { detail: `To ${employee.email} — it goes out within about 10 minutes. You can check it in Payroll → Email log.` });
       onClose();
     } catch (e) { toast.error('Couldn’t queue the email', { detail: friendlyError(e) }); } finally { setBusy(false); }
   };

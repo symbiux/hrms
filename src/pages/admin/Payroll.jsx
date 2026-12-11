@@ -6,6 +6,7 @@ import { useToast } from '../../components/Toast.jsx';
 import { PageHeader, MonthSwitcher, ErrorNote, Skeleton, EmptyState, CountUp, Avatar } from '../../components/ui.jsx';
 import { companyHead } from '../../lib/pdfCommon.js';
 import DocViewer from '../../components/DocViewer.jsx';
+import EmailLog from '../../components/EmailLog.jsx';
 import { api, friendlyError } from '../../data/api.js';
 import { todayIST, monthOf, prevMonth, monthStart, monthEnd, monthLabel } from '../../lib/dates.js';
 import { buildPayroll } from '../../lib/payroll.js';
@@ -36,6 +37,7 @@ export default function Payroll() {
   const leaves = useAsync(() => api.listLeaves(), []);
   const adj = useAsync(() => api.listAdjustments(ym), [ym]);
   const [gen, setGen] = useState('');
+  const [logKey, setLogKey] = useState(0); // bump to refresh the email log after queuing emails
 
   const slips = useMemo(() => {
     if (!emps.data || !att.data || !leaves.data || !adj.data) return null;
@@ -69,7 +71,8 @@ export default function Payroll() {
     if (!employeeId && !window.confirm(`Email the ${monthLabel(ym)} salary slip and leave report to all ${slips.length} employees? Anyone already emailed for this month is skipped.`)) return;
     try {
       await api.queuePayslips({ month: ym, employee_code: employeeId ? slips.find((x) => x.employee.id === employeeId)?.employee.emp_code : null, resend: !!employeeId });
-      toast.success('Emails queued', { detail: `${employeeId ? 'Salary slip' : 'Salary slips'} and leave report${employeeId ? '' : 's'} go out within about 10 minutes.` });
+      setLogKey((k) => k + 1);
+      toast.success('Emails queued', { detail: `${employeeId ? 'Salary slip' : 'Salary slips'} and leave report${employeeId ? '' : 's'} go out within about 10 minutes. Check the Email log below.` });
     } catch (e) { toast.error('Couldn’t queue the emails', { detail: friendlyError(e) }); }
   };
   const downloadAll = async () => {
@@ -139,6 +142,7 @@ export default function Payroll() {
         )}
       </section>
 
+      <EmailLog key={logKey} />
       <DocViewer open={!!preview} onClose={() => setPreview(null)} title={preview ? `Slip preview — ${preview.s.employee.full_name}` : ''} subtitle={preview ? monthLabel(ym) : ''}
         bytes={preview?.bytes} name={preview ? `Salary-slip-${preview.s.employee.emp_code}-${ym}.pdf` : 'slip.pdf'} />
     </div>
