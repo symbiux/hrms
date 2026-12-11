@@ -7,7 +7,7 @@ import { fmtDate } from './dates.js';
  * company: { name, address }; brand: { name, logo }
  */
 export async function letterPdf({ letter, company, brand, head }) {
-  const { doc, reg, bold } = await newDoc({ title: `${letter.title} - ${letter.to.full_name}`, author: company.name, creator: brand?.name || 'Perpetual Capital HRMS' });
+  const { doc, reg, bold } = await newDoc({ title: `${letter.title} - ${letter.to.full_name}`, author: company.name, creator: brand?.name || 'HRMS' });
   const f = { reg, bold };
   let page, p, y;
   const W = A4[0] - 2 * M;

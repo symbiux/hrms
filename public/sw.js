@@ -1,6 +1,6 @@
-// Perpetual Capital HRMS service worker: keeps the app shell available offline
+// HRMS service worker: keeps the app shell available offline
 // and makes the app installable. Data always comes from the network.
-const CACHE = 'pc-hrms-v2';
+const CACHE = 'hrms-v3';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest', './icons/icon-192.png'])).then(() => self.skipWaiting()));
 });

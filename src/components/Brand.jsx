@@ -6,7 +6,8 @@ import { api } from '../data/api.js';
 // the HRMS owner sets on the owner screen.
 export const DEFAULT_APP_NAME = 'HRMS';
 const Ctx = createContext({ name: DEFAULT_APP_NAME, logo: '', company: '', setBrand: () => {}, reload: () => {} });
-const CACHE = 'pc-hrms-brand';
+const CACHE = 'hrms-brand';
+const OLD_CACHE = 'pc-hrms-brand'; // read once so devices keep their brand after the rename
 
 /**
  * The name and logo on the loading screen, sign-in page, menu and browser tab.
@@ -22,7 +23,7 @@ const CACHE = 'pc-hrms-brand';
  */
 export function BrandProvider({ children }) {
   const [brand, setBrandState] = useState(() => {
-    try { return JSON.parse(localStorage.getItem(CACHE)) || { name: DEFAULT_APP_NAME, logo: '' }; } catch { return { name: DEFAULT_APP_NAME, logo: '' }; }
+    try { return JSON.parse(localStorage.getItem(CACHE) || localStorage.getItem(OLD_CACHE)) || { name: DEFAULT_APP_NAME, logo: '' }; } catch { return { name: DEFAULT_APP_NAME, logo: '' }; }
   });
   // b: a settings row or a branding answer from the database. fromAccount: it came from the signed-in account.
   const setBrand = useCallback((b, { fromAccount = false } = {}) => {
@@ -54,7 +55,7 @@ export function BrandProvider({ children }) {
 
 export const useBrand = () => useContext(Ctx);
 
-/** "Perpetual Capital HRMS" → ["Perpetual Capital", "HRMS"]: the last word is set in a lighter weight. */
+/** "Acme Traders HRMS" → ["Acme Traders", "HRMS"]: the last word is set in a lighter weight. */
 export function splitName(name) {
   const words = name.trim().split(/\s+/);
   return words.length > 1 ? [words.slice(0, -1).join(' '), words.at(-1)] : [name, ''];

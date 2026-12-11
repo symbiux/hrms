@@ -1,5 +1,5 @@
 # Sends emails queued from the app (on-boarding emails, "Email payslips") every 10 minutes.
-name: Mailer (Perpetual Capital HRMS)
+name: Mailer (HRMS)
 
 on:
   schedule:

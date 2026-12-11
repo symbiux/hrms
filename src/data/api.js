@@ -29,6 +29,8 @@ export function friendlyError(err) {
   if (/rate limit/i.test(msg)) return 'Too many emails sent in a short time. Wait a few minutes and try again.';
   if (/JWT expired|session.*missing/i.test(msg)) return 'Your session has expired. Sign in again.';
   if (/^LATE_REASON_REQUIRED:/.test(msg)) return msg.replace(/^LATE_REASON_REQUIRED:\s*/, '');
+  // Punch checks from the database (GPS quality, impossible travel, expired subscription): the text after the tag is already plain.
+  if (/^(GPS_UNRELIABLE|GPS_IMPOSSIBLE_TRAVEL|SUBSCRIPTION_EXPIRED):/.test(msg)) return msg.replace(/^[A-Z_]+:\s*/, '');
   if (/Token has expired|otp.*(expired|invalid)|invalid.*(otp|token)/i.test(msg)) return 'That code is wrong or has expired. Check the latest email, or send a new code.';
   if (/same.*password|different from the old/i.test(msg)) return 'Choose a password you haven’t used before.';
   if (/settings_brand_chk/i.test(msg)) return 'The app name must be 2–60 characters, and the logo must be a smaller image.';
@@ -42,7 +44,8 @@ export function friendlyError(err) {
 // Which company's login page to show. A company's own link carries its short code,
 // e.g. https://…/hrms/?c=acme. The code is remembered on this device, so the next
 // visit without it still shows that company's name and logo.
-const COMPANY_KEY = 'pc-hrms-company';
+const COMPANY_KEY = 'hrms-company';
+const OLD_COMPANY_KEY = 'pc-hrms-company';   // read once so devices keep their company after the rename
 // Remember which company this device signs in to (after a sign-in), or forget it (the HRMS owner).
 export function rememberCompany(code) {
   try { if (code) localStorage.setItem(COMPANY_KEY, code); else localStorage.removeItem(COMPANY_KEY); } catch { /* storage blocked */ }
@@ -52,12 +55,12 @@ export function companyCode() {
   try {
     const fromLink = new URLSearchParams(window.location.search).get('c');
     if (fromLink && /^[a-z0-9][a-z0-9-]{1,30}$/.test(fromLink)) { localStorage.setItem(COMPANY_KEY, fromLink); return fromLink; }
-    return localStorage.getItem(COMPANY_KEY) || null;
+    return localStorage.getItem(COMPANY_KEY) || localStorage.getItem(OLD_COMPANY_KEY) || null;
   } catch { return null; }
 }
 
 const blankToNull = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === '' ? null : v]));
-const EMP_FIELDS = ['emp_code', 'full_name', 'email', 'mobile', 'dob', 'joining_date', 'aadhaar', 'pan', 'address', 'department', 'designation', 'monthly_salary', 'opening_leave', 'role', 'active'];
+const EMP_FIELDS = ['emp_code', 'full_name', 'email', 'mobile', 'dob', 'joining_date', 'aadhaar', 'pan', 'address', 'department', 'designation', 'monthly_salary', 'opening_leave', 'role', 'active', 'reports_to', 'bank_account', 'ifsc', 'uan', 'esic_no'];
 
 // ---------------------------------------------------------------- live
 function liveApi() {
@@ -75,7 +78,6 @@ function liveApi() {
   // The signed-in person's company. Files they upload are saved in a folder named
   // after it, because the database only lets each company read its own folder.
   let companyId = null;
-  const folder = () => (companyId ? `${companyId}/` : '');
   return {
     mode: 'live',
     client: sb,
@@ -148,6 +150,19 @@ function liveApi() {
     async getSettings() { return unwrap(await sb.from('settings').select('*').eq('id', 1).single()); },
     // Name and logo for the login page: the company in the link (?c=code), else the main company.
     async getBranding() { const code = companyCode(); return unwrap(await sb.rpc('public_branding', code ? { p_code: code } : {})); },
+    // Sign-in page: the company of the email typed (name and logo only).
+    async brandingForEmail(email) { return unwrap(await sb.rpc('company_for_email', { p_email: email.trim() })); },
+    // Billing (offline UPI / NEFT). HR sees their own company's plan and invoices.
+    async myBilling() { return unwrap(await sb.from('companies').select('id, name, plan, subscription_status, trial_ends_at, renewal_date, legal_name, billing_state_code, gstin').maybeSingle()); },
+    async listInvoices() { return unwrap(await sb.from('saas_invoices').select('*').order('id', { ascending: false })); },
+    async saveBillingProfile({ legalName, stateCode, gstin, companyId }) { return unwrap(await sb.rpc('update_billing_profile', { p_legal_name: legalName || null, p_state_code: stateCode, p_gstin: gstin || null, p_company: companyId || null })); },
+    async invoiceSeller() { return unwrap(await sb.rpc('invoice_seller')); },
+    // SaaS owner only.
+    async listBilling() { return unwrap(await sb.rpc('list_billing')); },
+    async extendTrial(companyId, days) { return unwrap(await sb.rpc('extend_trial', { p_company: companyId, p_days: Number(days) })); },
+    async markPaid({ companyId, subtotal, months, paymentRef, paidAt }) { return unwrap(await sb.rpc('mark_paid', { p_company: companyId, p_subtotal: Number(subtotal), p_months: Number(months), p_payment_ref: paymentRef, p_paid_at: paidAt || null })); },
+    async listCompanyInvoices(companyId) { return unwrap(await sb.from('saas_invoices').select('*').eq('company_id', companyId).order('id', { ascending: false })); },
+    async saveSellerDetails(d) { return unwrap(await sb.rpc('save_seller_details', { p_name: d.name || null, p_address: d.address || null, p_gstin: d.gstin || null, p_state_code: d.state_code || '27' })); },
     async saveSettings(s) { const { id: _i, updated_at: _u, ...rest } = s; return unwrap(await sb.from('settings').update({ ...rest, updated_at: new Date().toISOString() }).eq('id', 1).select().single()); },
     async listOffices() { return unwrap(await sb.from('office_locations').select('*').order('id')); },
     async saveOffice(o) {
@@ -160,6 +175,8 @@ function liveApi() {
     async deleteHoliday(date) { unwrap(await sb.from('holidays').delete().eq('date', date)); },
     async saveHolidays(list) { return unwrap(await sb.from('holidays').upsert(list.map((h) => ({ date: h.date, name: h.name }))).select()); },
     async listEmployees() { return all(() => sb.from('employees').select('*').order('emp_code')); },
+    // A manager's direct reports: name and job only (no salary, no KYC).
+    async myTeam() { return unwrap(await sb.rpc('my_team')); },
     async saveEmployee(e) {
       const row = blankToNull(Object.fromEntries(EMP_FIELDS.map((k) => [k, e[k]])));
       row.pan = row.pan ? row.pan.toUpperCase() : null;
@@ -170,7 +187,19 @@ function liveApi() {
     async listAttendance({ from, to, employeeId } = {}) {
       return all(() => { let q = sb.from('attendance').select('*').order('work_date'); if (from) q = q.gte('work_date', from); if (to) q = q.lte('work_date', to); if (employeeId) q = q.eq('employee_id', employeeId); return q; });
     },
-    async punch({ lat, lng, accuracy, lateReason, modeId, note }) { return unwrap(await sb.rpc('punch', { p_lat: lat ?? null, p_lng: lng ?? null, p_accuracy: accuracy ?? 0, p_late_reason: lateReason || null, p_mode_id: modeId || null, p_note: note || null })); },
+    async punch({ lat, lng, accuracy, lateReason, modeId, note }) {
+      return unwrap(await sb.rpc('punch', { p_lat: lat ?? null, p_lng: lng ?? null, p_accuracy: accuracy ?? 0, p_late_reason: lateReason || null, p_mode_id: modeId || null, p_note: note || null }));
+    },
+    // Attendance requests (missed punch-out, late arrival, worked from office, WFH, client visit).
+    // HR, or the employee's manager, decides each one as Present, Half day or Absent.
+    async listAttendanceChanges({ employeeId, status } = {}) { let q = sb.from('attendance_regularizations').select('*').order('created_at', { ascending: false }); if (employeeId) q = q.eq('employee_id', employeeId); if (status) q = q.eq('status', status); return unwrap(await q); },
+    async requestAttendanceChange({ type, date, reason, inTime, outTime }) { return unwrap(await sb.rpc('request_attendance_change', { p_type: type, p_work_date: date, p_reason: reason, p_in_time: inTime || null, p_out_time: outTime || null })); },
+    async cancelAttendanceChange(id) { return unwrap(await sb.rpc('cancel_attendance_change', { p_id: id })); },
+    async decideAttendanceChange(id, status, note) { return unwrap(await sb.rpc('decide_attendance_change', { p_id: id, p_status: status, p_note: note || null })); },
+    // A day waiting for a decision (late arrival, WFH / client visit, office-network flag): Present, Half day or Absent.
+    async decideDay(id, status, note) { return unwrap(await sb.rpc('decide_day', { p_attendance_id: id, p_status: status, p_note: note || null })); },
+    // Office punches made from outside the office network, not yet decided.
+    async listIpFlags() { return unwrap(await sb.from('attendance').select('*').eq('ip_mismatch', true).is('override_status', null).order('work_date', { ascending: false })); },
     async decideMode(id, approve) { return unwrap(await sb.rpc('decide_mode', { p_id: id, p_approve: approve })); },
     async listWorkModes() { return unwrap(await sb.from('work_modes').select('*').order('id')); },
     async saveWorkMode(m) { const row = { name: m.name.trim(), needs_approval: !!m.needs_approval, active: m.active !== false }; return unwrap(m.id ? await sb.from('work_modes').update(row).eq('id', m.id).select().single() : await sb.from('work_modes').insert(row).select().single()); },
@@ -249,8 +278,8 @@ function liveApi() {
 }
 
 // ---------------------------------------------------------------- demo
-const STORE = 'pc-hrms-demo-v1';
-const SESSION = 'pc-hrms-demo-session';
+const STORE = 'hrms-demo-v1';
+const SESSION = 'hrms-demo-session';
 const wait = (ms = 280) => new Promise((r) => setTimeout(r, ms));
 class DemoError extends Error {}
 
@@ -270,6 +299,21 @@ function demoApi() {
   const me = () => db.employees.find((e) => e.id === uid());
   const isHr = () => isHrRole(me()?.role); // demo mode: admin counts as HR too
   const requireHr = () => { if (!isHr()) throw new DemoError('Only HR can make this change.'); };
+  // Demo version of set_day_status(): the Present / Half day / Absent decision overrides the day.
+  const demoSetDay = (employeeId, date, status, reason, inTime = null, outTime = null) => {
+    if (!['present', 'half_day', 'absent'].includes(status)) throw new DemoError('Choose Present, Half day or Absent.');
+    let a = db.attendance.find((x) => x.employee_id === employeeId && x.work_date === date);
+    if (!a) { a = { id: ++db.seq, employee_id: employeeId, work_date: date }; db.attendance.push(a); }
+    const decided = status === 'absent' ? 'rejected' : 'approved';
+    Object.assign(a, {
+      override_status: status, override_reason: reason.slice(0, 300), override_at: new Date().toISOString(),
+      in_time: a.in_time || inTime, out_time: a.out_time || (status !== 'absent' ? outTime : null),
+      late_status: a.late_status === 'pending' ? decided : a.late_status, mode_status: a.mode_status === 'pending' ? decided : a.mode_status,
+    });
+    const label = { present: 'Present', half_day: 'Half day', absent: 'Absent' }[status];
+    db.notes = [...(db.notes || []), { id: ++db.seq, employee_id: employeeId, title: `Attendance decided: ${label}`, body: `${date} · ${reason.slice(0, 200)}`, created_at: new Date().toISOString() }];
+    return a;
+  };
   const clone = (x) => JSON.parse(JSON.stringify(x));
 
   const api = {
@@ -318,6 +362,7 @@ function demoApi() {
     async saveHoliday(h) { requireHr(); await wait(); db.holidays = [...db.holidays.filter((x) => x.date !== h.date), h].sort((a, b) => a.date.localeCompare(b.date)); save(); return h; },
     async deleteHoliday(date) { requireHr(); await wait(); db.holidays = db.holidays.filter((h) => h.date !== date); save(); },
     async saveHolidays(list) { requireHr(); await wait(); const m = new Map(db.holidays.map((h) => [h.date, h])); list.forEach((h) => m.set(h.date, { date: h.date, name: h.name })); db.holidays = [...m.values()].sort((a, b) => a.date.localeCompare(b.date)); save(); return list; },
+    async myTeam() { await wait(80); return db.employees.filter((e) => e.reports_to === uid()).map((e) => ({ employee_id: e.id, emp_code: e.emp_code, full_name: e.full_name, designation: e.designation, department: e.department })); },
     async listEmployees() { await wait(); return clone(isHr() ? db.employees : db.employees.filter((e) => e.id === uid())); },
     async saveEmployee(e) {
       requireHr(); await wait();
@@ -343,8 +388,9 @@ function demoApi() {
         late = lateCheck({ inTime: new Date().toISOString(), settings: db.settings, attendance: db.attendance, employeeId: emp.id, today });
         if (late.needsReason && (lateReason || '').trim().length < 3) throw new DemoError(`LATE_REASON_REQUIRED: You are ${late.late} min late today. Add a reason — HR will review it.`);
       }
+      if (mode && (note || '').trim().length < 3) throw new DemoError('Add a short note, e.g. who you are visiting or what you are working on.');
       const lateFields = late.late ? { late_minutes: late.late, late_reason: lateReason?.trim() || null, late_status: late.needsReason ? 'pending' : null } : { late_minutes: 0 };
-      const modeFields = mode ? { work_mode_id: mode.id, work_note: note || null, mode_status: mode.needs_approval ? 'pending' : null } : {};
+      const modeFields = mode ? { work_mode_id: mode.id, work_mode: mode.kind || 'client_visit', work_note: note || null, mode_status: 'pending' } : { work_mode: 'office' };
       const usesMode = mode || existing?.work_mode_id;
       let near = lat != null ? nearestOffice(lat, lng, accuracy, db.offices) : null;
       let simulated = false;
@@ -402,6 +448,56 @@ function demoApi() {
       db.notes = [...(db.notes || []), { id: ++db.seq, employee_id: x.employee_id, title: approve ? 'Attendance regularised' : 'Regularisation not approved', body: `${x.work_date} · ${x.in_time} – ${x.out_time}`, created_at: new Date().toISOString() }];
       save(); return clone(x);
     },
+    // Attendance requests and the Present / Half day / Absent decision (same rules as the live database).
+    async listAttendanceChanges({ employeeId, status } = {}) { await wait(); return clone((db.areq || []).filter((x) => (isHr() || x.employee_id === uid()) && (!employeeId || x.employee_id === employeeId) && (!status || x.status === status)).sort((a, b) => b.created_at.localeCompare(a.created_at))); },
+    async requestAttendanceChange({ type, date, reason, inTime, outTime }) {
+      await wait();
+      const today = todayIST();
+      if (!type) throw new DemoError('Pick what the request is for.');
+      if (!date) throw new DemoError('Pick the date.');
+      if ((reason || '').trim().length < 3) throw new DemoError('Add a reason so it can be approved.');
+      if (!['wfh', 'client_visit'].includes(type) && date > today) throw new DemoError('That date is too far ahead.');
+      const a = db.attendance.find((x) => x.employee_id === uid() && x.work_date === date);
+      if (a?.override_status) throw new DemoError('This day has already been decided.');
+      if (type === 'missed_punch') {
+        if (!a?.in_time || a.out_time) throw new DemoError('This day does not have a missing punch-out.');
+        if (date >= today) throw new DemoError('For today, just punch out on the Home screen.');
+        if (!outTime) throw new DemoError('Enter the time you left.');
+      }
+      db.areq = db.areq || [];
+      if (db.areq.some((x) => x.employee_id === uid() && x.work_date === date && x.status === 'pending')) throw new DemoError('You already have a request waiting for this day.');
+      const row = { id: ++db.seq, employee_id: uid(), attendance_id: a?.id || null, work_date: date, request_type: type, in_time: inTime || null, out_time: outTime || null, reason: reason.trim(), status: 'pending', created_at: new Date().toISOString() };
+      db.areq.push(row); save(); return clone(row);
+    },
+    async cancelAttendanceChange(id) { await wait(); const x = (db.areq || []).find((y) => y.id === id && y.employee_id === uid() && y.status === 'pending'); if (!x) throw new DemoError('That request is no longer waiting.'); x.status = 'cancelled'; save(); return clone(x); },
+    async decideAttendanceChange(id, status, note) {
+      requireHr(); await wait();
+      const x = (db.areq || []).find((y) => y.id === id && y.status === 'pending');
+      if (!x) throw new DemoError('That request is no longer waiting.');
+      const at = (t) => (t ? new Date(`${x.work_date}T${t.slice(0, 5)}:00+05:30`).toISOString() : null);
+      demoSetDay(x.employee_id, x.work_date, status, `${x.request_type}: ${x.reason}${note ? ` (${note})` : ''}`, at(x.in_time), at(x.out_time));
+      Object.assign(x, { status: 'decided', decided_status: status, hr_note: note || null, decided_at: new Date().toISOString() });
+      save(); return clone(x);
+    },
+    async decideDay(id, status, note) {
+      requireHr(); await wait();
+      const a = db.attendance.find((x) => x.id === id);
+      if (!a) throw new DemoError('That day was not found.');
+      demoSetDay(a.employee_id, a.work_date, status, `Day reviewed${note ? `: ${note}` : ''}`);
+      save(); return clone(a);
+    },
+    // The demo has no office network, so nothing is ever flagged.
+    async listIpFlags() { await wait(80); return clone(db.attendance.filter((a) => a.ip_mismatch && !a.override_status)); },
+    async brandingForEmail() { return { app_name: db.settings.app_name, logo_data: db.settings.logo_data }; },
+    async myBilling() { await wait(80); return { name: db.settings.company_name || 'Demo company', plan: 'Demo', subscription_status: 'trialing', trial_ends_at: null, renewal_date: null, ...(db.billing || {}) }; },
+    async listInvoices() { await wait(80); return []; },
+    async saveBillingProfile({ legalName, stateCode, gstin }) { requireHr(); await wait(); db.billing = { legal_name: legalName || null, billing_state_code: stateCode, gstin: gstin ? gstin.toUpperCase() : null }; save(); return clone(db.billing); },
+    async invoiceSeller() { return { name: 'HRMS', state_code: '27' }; },
+    async listBilling() { throw new DemoError('The owner screen needs the live database.'); },
+    async extendTrial() { throw new DemoError('The owner screen needs the live database.'); },
+    async markPaid() { throw new DemoError('The owner screen needs the live database.'); },
+    async listCompanyInvoices() { return []; },
+    async saveSellerDetails() { throw new DemoError('The owner screen needs the live database.'); },
     async listProfileChanges({ employeeId } = {}) { await wait(); return clone((db.pcr || []).filter((x) => (isHr() || x.employee_id === uid()) && (!employeeId || x.employee_id === employeeId))); },
     async requestProfileChange(changes, proof) {
       await wait();

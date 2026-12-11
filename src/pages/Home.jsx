@@ -15,7 +15,7 @@ import { todayIST, monthOf, addMonths, monthStart, monthEnd, monthShort, fmtTime
 import { monthDays, attendancePercent, summarize, officeHours, isShortSaturday } from '../lib/attendance.js';
 import { lateCheck } from '../lib/late.js';
 import { hasFeature } from '../lib/features.js';
-import { nearestOffice, fmtDistance } from '../lib/geo.js';
+import { nearestOffice, fmtDistance, gpsReadingProblem } from '../lib/geo.js';
 
 function greeting() {
   const h = Number(new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', hour12: false }).format(new Date()));
@@ -68,16 +68,20 @@ function PunchHero({ me, settings, offices, today, row, attendance, onPunched })
     setBusy(true); setErr('');
     try {
       let pos = { lat: null, lng: null, accuracy: 0 };
-      if (!opts.modeId || state === 'out') {
-        try { pos = await getFreshPosition(geo); } catch (e) { if (!IS_DEMO && !opts.modeId && !row?.work_mode_id) throw e; }
-      }
+      const officePunch = !opts.modeId && !(state === 'out' && row?.work_mode_id);
+      // Location is always recorded (for WFH and client visits it is only kept for the record).
+      try { pos = await getFreshPosition(geo); } catch (e) { if (!IS_DEMO && officePunch) throw e; }
+      // Office punches only: a reading with no accuracy usually comes from a location-faking app.
+      const gpsProblem = officePunch && !IS_DEMO ? gpsReadingProblem(pos) : null;
+      if (gpsProblem) throw new Error(gpsProblem);
       const r = await api.punch({ ...pos, ...opts });
       setPulse((p) => p + 1);
       vibrate([25, 50, 25]);
       setSheet(false); setNote(''); setLateReason('');
       const where = r.simulated ? `Demo: location simulated at ${r.office}` : r.distance_m != null ? `${r.office} · ${fmtDistance(r.distance_m)} away` : r.office || '';
       const extra = r.action === 'in' && (r.late_status === 'pending' || r.mode_status === 'pending') ? ' · sent to HR for approval' : r.action === 'in' && r.late_minutes > 0 ? ' · late mark recorded' : '';
-      toast.success(`Punched ${r.action} at ${fmtTime(r.time)}`, { detail: where + extra });
+      const ipNote = r.ip_mismatch ? ' · not on the office network, so HR will check this day' : '';
+      toast.success(`Punched ${r.action} at ${fmtTime(r.time)}`, { detail: where + extra + ipNote });
       onPunched();
     } catch (e) {
       vibrate(120);
@@ -89,6 +93,7 @@ function PunchHero({ me, settings, offices, today, row, attendance, onPunched })
   const submitSheet = (e) => {
     e.preventDefault();
     if (needReason && lateReason.trim().length < 3) { setErr('Write a short reason for coming late, e.g. “Train delayed at Dadar”.'); return; }
+    if (choice !== 'office' && note.trim().length < 3) { setErr('Add a short note, e.g. who you are visiting or what you are working on.'); return; }
     punch({ modeId: choice === 'office' ? null : choice, note: note.trim(), lateReason: lateReason.trim() });
   };
 
@@ -134,9 +139,9 @@ function PunchHero({ me, settings, offices, today, row, attendance, onPunched })
         footer={<><button type="button" className="btn-ghost" onClick={() => setSheet(false)}>Cancel</button><button form="punch-form" className="btn-primary min-w-[150px]" disabled={busy}><LogIn className="w-4 h-4" />{busy ? 'Punching in…' : 'Punch in'}</button></>}>
         <form id="punch-form" onSubmit={submitSheet} className="space-y-3 pb-2">
           {offices.filter((o) => o.active !== false).length > 0 && option('office', near ? near.office.name : 'Office', near ? (near.inside ? `You’re here · ${fmtDistance(near.distance)} away` : `${fmtDistance(near.distance)} away — move within ${near.office.radius_m} m to punch in here`) : 'Your location is checked when you punch in', near ? near.inside : undefined)}
-          {activeModes.map((m) => option(m.id, m.name, m.needs_approval ? 'HR approves this day' : 'No location check'))}
+          {activeModes.map((m) => option(m.id, m.name, 'No office location check · HR or your manager approves this day'))}
           {choice !== 'office' && (
-            <Field label="Details" htmlFor="punch-note" hint="e.g. the company you’re visiting">
+            <Field label="Note (required)" htmlFor="punch-note" hint="e.g. the company you’re visiting or what you’re working on">
               <input id="punch-note" className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Visiting ABC Pvt Ltd, Baner" />
             </Field>
           )}

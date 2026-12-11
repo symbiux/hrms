@@ -4,7 +4,7 @@ import { letterhead, contentBottom } from './pdfCommon.js';
 import { amountInWords } from './money.js';
 import { monthLabel, fmtDate } from './dates.js';
 
-export const PRODUCT_NAME = 'Perpetual Capital HRMS';
+export const PRODUCT_NAME = 'HRMS';
 
 const hex = (h) => { const n = parseInt(h.slice(1), 16); return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); };
 const NAVY = hex('#15233F'), COBALT = hex('#1D4ED8'), INK = hex('#1B2233'), MUTED = hex('#5B6475'), LINE = hex('#DDE2EA'), SOFT = hex('#F4F6FA'), WHITE = rgb(1, 1, 1), MINT = hex('#E8F5EF'), GREEN = hex('#14724D');

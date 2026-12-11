@@ -21,6 +21,7 @@ import { api, friendlyError } from '../../data/api.js';
 import { FEATURES, ALL_ON } from '../../lib/features.js';
 import Packages, { priceText } from './Packages.jsx';
 import ProductName from './ProductName.jsx';
+import { BillingLine, SellerDetails } from './Billing.jsx';
 
 // The link a company's staff use to sign in. "?c=code" shows that company's name and logo.
 export const loginLink = (code) => `${window.location.origin}${window.location.pathname}?c=${code}`;
@@ -34,6 +35,7 @@ const TITLES = {
   companies: ['Companies', 'Every company using the HRMS. You see counts and settings here, not their staff records.'],
   packages: ['Packages', 'What you sell: the price and the features each package includes.'],
   product: ['Product name', 'The name and logo of the HRMS itself, as you and new visitors see it.'],
+  seller: ['Invoice details', 'Your business details printed on every GST invoice.'],
 };
 
 export default function Companies() {
@@ -45,10 +47,11 @@ export default function Companies() {
       <PageHeader title={TITLES[tab][0]} subtitle={TITLES[tab][1]} />
       <Segmented id="owner-tab" className="mb-5" value={tab}
         onChange={(t) => { setTab(t); if (t === 'companies') list.reload(); if (t === 'packages') packages.reload(); }}
-        options={[{ value: 'companies', label: 'Companies' }, { value: 'packages', label: 'Packages' }, { value: 'product', label: 'Product name' }]} />
+        options={[{ value: 'companies', label: 'Companies' }, { value: 'packages', label: 'Packages' }, { value: 'product', label: 'Product name' }, { value: 'seller', label: 'Invoices' }]} />
       {tab === 'companies' && <CompanyList list={list} packages={packages} />}
       {tab === 'packages' && <Packages list={packages} />}
       {tab === 'product' && <ProductName />}
+      {tab === 'seller' && <SellerDetails />}
     </div>
   );
 }
@@ -56,6 +59,8 @@ export default function Companies() {
 function CompanyList({ list, packages }) {
   const toast = useToast();
   const [editing, setEditing] = useState(null); // a company being changed, or 'new'
+  const billing = useAsync(() => api.listBilling(), []);
+  const billOf = (id) => (billing.data || []).find((b) => b.id === id);
 
   const copy = async (text) => {
     try { await navigator.clipboard.writeText(text); toast.success('Link copied'); } catch { toast.info(text); }
@@ -98,6 +103,7 @@ function CompanyList({ list, packages }) {
                 </dl>
                 <p className="text-[13px] text-muted mt-3">{off.length ? `Switched off: ${off.map((f) => f.label).join(', ')}` : 'All features on'}</p>
                 {ownCount > 0 && <p className="text-[13px] text-muted mt-1">{ownCount} feature{ownCount === 1 ? '' : 's'} set for this company only, not by its package.</p>}
+                <BillingLine c={c} bill={billOf(c.id)} onChanged={billing.reload} />
                 <div className="flex flex-wrap gap-2 mt-4">
                   <button className="btn-ghost" onClick={() => setEditing(c)}>Edit</button>
                   <button className="btn-ghost" onClick={() => copy(loginLink(c.code))}><Copy className="w-4 h-4" />Copy sign-in link</button>

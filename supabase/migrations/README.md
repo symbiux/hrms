@@ -8,6 +8,10 @@ A **new installation** runs these in the Supabase SQL Editor, one after the othe
 4. `2026-12-11_multi_company.sql` (several companies, each kept apart)
 5. `2026-12-11_packages.sql` (packages and prices)
 6. `2026-12-11_product_name.sql` (the SaaS product's own name and logo, set by the owner)
+7. `2026-12-12_attendance_rules.sql` (work modes, office network flag, Saturday rules, requests, Present / Half day / Absent decisions, managers)
+8. `2026-12-12_kyc_audit.sql` (bank, UAN and ESIC details on employees; audit log)
+9. `2026-12-12_billing.sql` (offline GST billing, free trial, read-only lock when a plan runs out)
+10. `2026-12-12_tenant_login.sql` (sign-in page finds the company from the email; neutral defaults)
 
 Then add the first user with role `admin` and the HRMS owner (see the setup guide).
 
@@ -16,3 +20,5 @@ applying that change, and take a backup first.
 
 Tested from an empty database in this order on 11 Dec 2026: `supabase/tests/10_tests.sql` and
 `supabase/tests/20_packages.sql` and `30_product_name.sql` all pass.
+Steps 7 to 10 tested on 12 Dec 2026 with `supabase/tests/40_attendance_rules.sql` (`npm run test:sql`),
+and applied to the test copy (hrms-development). Not applied to the live database yet.

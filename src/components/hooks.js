@@ -70,9 +70,10 @@ export function getFreshPosition(recent) {
 
 export function vibrate(pattern = 30) { try { navigator.vibrate?.(pattern); } catch { /* not supported */ } }
 
-const THEME_KEY = 'pc-hrms-theme';
+const THEME_KEY = 'hrms-theme';
+const OLD_THEME_KEY = 'pc-hrms-theme'; // read once so devices keep their choice after the rename
 export function useTheme() {
-  const [theme, setTheme] = useState(() => { try { return localStorage.getItem(THEME_KEY) || 'system'; } catch { return 'system'; } });
+  const [theme, setTheme] = useState(() => { try { return localStorage.getItem(THEME_KEY) || localStorage.getItem(OLD_THEME_KEY) || 'system'; } catch { return 'system'; } });
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {

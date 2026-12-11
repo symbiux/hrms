@@ -20,7 +20,7 @@ try {
   brand = await r.json();
 } catch (e) { console.warn(`brand-assets: couldn't read branding (${e.message}); keeping default icons`); process.exit(0); }
 
-const name = (brand.app_name || 'Perpetual Capital HRMS').trim();
+const name = (brand.app_name || 'HRMS').trim();
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
 manifest.name = name;
 const m = /^data:image\/[a-z+]+;base64,(.+)$/.exec(brand.logo_data || '');

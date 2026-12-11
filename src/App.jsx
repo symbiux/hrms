@@ -29,6 +29,7 @@ const Payroll = lazy(() => import('./pages/admin/Payroll.jsx'));
 const SettingsPage = lazy(() => import('./pages/admin/Settings.jsx'));
 const Documents = lazy(() => import('./pages/admin/Documents.jsx'));
 const Companies = lazy(() => import('./pages/owner/Companies.jsx'));
+const TeamApprovals = lazy(() => import('./pages/TeamApprovals.jsx'));
 
 function PageSkeleton() {
   return (
@@ -139,6 +140,7 @@ function Shell({ initialRecovery, initialAuthError }) {
             <Route path="leave" element={on('/leave', <Leave />)} />
             <Route path="payslips" element={on('/payslips', <Payslips />)} />
             <Route path="profile" element={<Profile />} />
+            <Route path="team" element={base.me.role === 'manager' ? <Suspense fallback={<PageSkeleton />}><TeamApprovals /></Suspense> : <Navigate to="/" replace />} />
             <Route path="policies" element={on('/policies', <Policies />)} />
             <Route path="hr" element={hr(<Today />)} />
             <Route path="hr/employees" element={hr(<Employees />)} />

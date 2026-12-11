@@ -46,7 +46,7 @@ export function pen(page, f) {
 
 const SQUARE = 'M116 0 H396 A116 116 0 0 1 512 116 V396 A116 116 0 0 1 396 512 H116 A116 116 0 0 1 0 396 V116 A116 116 0 0 1 116 0 Z';
 
-/** Company logo (uploaded PNG/JPEG data URL) or the default "PC" mark, in a rounded square. */
+/** Company logo (uploaded PNG/JPEG data URL) or the default tick mark, in a rounded square. */
 export async function drawLogo(doc, page, x, y, size, logo) {
   const k = size / 512;
   const m = /^data:image\/(png|jpe?g);base64,(.+)$/.exec(logo || '');
@@ -59,9 +59,7 @@ export async function drawLogo(doc, page, x, y, size, logo) {
     return;
   }
   page.drawSvgPath(SQUARE, { x, y: y + size, scale: k, color: hex('#2A4170') });
-  const g = 0.74 * k, gx = x + (256 - 0.74 * 286) * k, gy = y + size - (256 - 0.74 * 256) * k;
-  page.drawSvgPath('M103 362 V170 H190 a52 52 0 0 1 0 104 H103', { x: gx, y: gy, scale: g, borderColor: C.WHITE, borderWidth: 40, borderLineCap: LineCapStyle.Butt });
-  page.drawSvgPath('M444.8 195.2 A86 86 0 1 0 444.8 316.8', { x: gx, y: gy, scale: g, borderColor: hex('#8FB0F7'), borderWidth: 40, borderLineCap: LineCapStyle.Round });
+  page.drawSvgPath('M150 268 L226 344 L366 184', { x, y: y + size, scale: k, borderColor: C.WHITE, borderWidth: 48, borderLineCap: LineCapStyle.Round });
 }
 
 /**
@@ -77,7 +75,7 @@ export function companyHead(settings = {}, kind = 'letter') {
 function companyFields(settings, kind) {
   const fields = (kind === 'payslip' ? settings.payslip_fields : settings.letterhead_fields) || ['name', 'cin', 'gstin'];
   const all = {
-    name: settings.legal_name || settings.company_name || 'Perpetual Capital', tagline: settings.tagline, cin: settings.cin, gstin: settings.gstin,
+    name: settings.legal_name || settings.company_name || '', tagline: settings.tagline, cin: settings.cin, gstin: settings.gstin,
     phone: settings.phone, email: settings.company_email, website: settings.website, address: settings.company_address,
   };
   return Object.fromEntries(Object.entries(all).filter(([k, v]) => v && (k === 'name' || fields.includes(k))).map(([k, v]) => [k, k === 'name' && !fields.includes('name') ? '' : v]));
@@ -94,7 +92,7 @@ const pageBottoms = new WeakMap();
 export const contentBottom = (page) => pageBottoms.get(page) ?? 80;
 
 export async function letterhead(doc, page, f, { company, head, logo, label, title }) {
-  const h = head || (typeof company === 'object' && company) || { name: company || 'Perpetual Capital' };
+  const h = head || (typeof company === 'object' && company) || { name: company || '' };
   const { width, height } = page.getSize();
   const p = pen(page, f);
   const INDIGO = hex('#3B3394');

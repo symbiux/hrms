@@ -1,6 +1,6 @@
 # Generates last month's salary slips and emails them on the 5th of every month at 09:00 IST.
 # Can also be run by hand from the Actions tab with the options below.
-name: Monthly salary slips (Perpetual Capital HRMS)
+name: Monthly salary slips (HRMS)
 
 on:
   schedule:
@@ -12,7 +12,7 @@ on:
         required: false
         default: ''
       employee_id:
-        description: 'Only this employee ID, e.g. PC002 (leave empty for everyone)'
+        description: 'Only this employee ID, e.g. E002 (leave empty for everyone)'
         required: false
         default: ''
       resend:

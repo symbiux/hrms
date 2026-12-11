@@ -1,5 +1,5 @@
-# Builds Perpetual Capital HRMS and publishes it to GitHub Pages on every push to main.
-name: Deploy Perpetual Capital HRMS
+# Builds the HRMS and publishes it to GitHub Pages on every push to main.
+name: Deploy HRMS
 
 on:
   push:

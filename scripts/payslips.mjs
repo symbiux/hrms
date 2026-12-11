@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Perpetual Capital HRMS — monthly salary slip job.
+// HRMS monthly salary slip job.
 // Generates last month's slip for every active employee, saves it to the payslips table,
 // and emails the PDF through Microsoft 365 (smtp.office365.com:587, STARTTLS).
 //
@@ -8,8 +8,8 @@
 //   RESEND_API_KEY + MAIL_FROM                Resend (preferred), MAIL_FROM on a verified domain
 //   SMTP_USER, SMTP_PASS                      or Microsoft 365 SMTP (MAIL_FROM optional, needs Send As rights)
 //   MONTH            optional YYYY-MM (defaults to last month, India time)
-//   COMPANY          optional company short name (e.g. perpetual) to run for one company only
-//   EMPLOYEE_ID      optional employee ID (e.g. PC002) to run for one person (needs COMPANY when there are several companies)
+//   COMPANY          optional company short name (e.g. acme) to run for one company only
+//   EMPLOYEE_ID      optional employee ID (e.g. E002) to run for one person (needs COMPANY when there are several companies)
 //
 // Several companies: the job runs once for each active company that has payroll switched on.
 // Each company is loaded on its own (its staff, settings, holidays and letterhead), so one
@@ -139,7 +139,7 @@ function emailBody(slip, settings, app, lh = emailLetterhead(null)) {
   const [appMain, appLast] = app.split(/\s+/).length > 1 ? [app.split(/\s+/).slice(0, -1).join(' '), app.split(/\s+/).at(-1)] : [app, ''];
   const first = slip.employee.full_name.split(' ')[0];
   const month = monthLabel(slip.month);
-  const company = settings.company_name || 'Perpetual Capital';
+  const company = settings.company_name || '';
   const text = `Dear ${first},
 
 Please find attached your salary slip for ${month} and your leave report.
