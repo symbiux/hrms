@@ -56,7 +56,7 @@ export default function ProductName() {
         <p className="hint !mt-0.5">You see this in the menu and on the loading screen, and so does anyone opening the sign-in page without a company’s link. Each company’s staff see their own company’s name instead.</p>
       </div>
       <TextInput label="Product name" name="product_name" value={f.name} error={nameErr} onChange={(e) => setF((x) => ({ ...x, name: e.target.value }))}
-        hint="The last word is shown in a lighter weight, for example Simbiux HRMS." />
+        hint="The last word is shown in a lighter weight, for example Acme HRMS." />
       <div className="flex flex-wrap gap-2">
         <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" className="hidden" onChange={pickLogo} />
         <button type="button" className="btn-outline" onClick={() => fileRef.current?.click()}><ImageUp className="w-4 h-4" />Upload logo</button>
