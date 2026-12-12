@@ -16,8 +16,8 @@
 --     step (profile change, old regularisation, Present / Half day / Absent),
 --     the employee is not sent a second one.
 --  3. Missed punch-out: notify_missed_punchouts() alerts the employee, HR, the admin
---     and the manager when someone punched in but has no punch-out two hours after
---     office end. Each day is alerted once. A GitHub workflow runs it every hour.
+--     and the manager when someone punched in but has no punch-out one hour after
+--     office end. Each day is alerted once. A GitHub workflow runs it every half hour.
 --  4. my_access() now says whether the company is the main company (is_default),
 --     so the app can hide the Billing section for it.
 --
@@ -171,7 +171,7 @@ create constraint trigger hrms_request_watch after insert or update of late_stat
   deferrable initially deferred for each row execute function public.request_watch('attendance');
 
 -- ---------------------------------------------------------------- 3. missed punch-out
--- Run every hour by the "Missed punch-out check" GitHub workflow (service key only).
+-- Run every half hour by the "Missed punch-out alerts" GitHub workflow (service key only).
 -- Looks back three days, so a missed run is caught up.
 create or replace function public.notify_missed_punchouts() returns integer
 language plpgsql security definer set search_path = public as $$
@@ -186,7 +186,7 @@ begin
      where a.in_time is not null and a.out_time is null and a.override_status is null
        and a.missed_out_alerted_at is null
        and a.work_date >= public.today_ist() - 3
-       and now() > ((a.work_date + coalesce(s.office_end, '19:00')) at time zone 'Asia/Kolkata') + interval '2 hours'
+       and now() > ((a.work_date + coalesce(s.office_end, '19:00')) at time zone 'Asia/Kolkata') + interval '1 hour'
        and e.active and c.status = 'active'
        and not exists (select 1 from public.attendance_regularizations q
                         where q.employee_id = a.employee_id and q.work_date = a.work_date and q.status = 'pending')
