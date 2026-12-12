@@ -1,0 +1,43 @@
+# One-off: export the live database (structure and data) for a backup copy.
+# Run by hand only. The export is locked with a public key given when the run starts,
+# so the run's log shows only scrambled text that nobody without the matching private
+# key can read. Uses the database helper hrms_export_sql, which only exists while an
+# export is being taken.
+name: Database export (locked)
+
+on:
+  workflow_dispatch:
+    inputs:
+      public_key:
+        description: 'Public key (base64 of a PEM file) to lock the export with'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Export and lock
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          PUBKEY_B64: ${{ inputs.public_key }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$PUBKEY_B64" | base64 -d > pub.pem
+          curl -sS --fail-with-body -X POST "$SUPABASE_URL/rest/v1/rpc/hrms_export_sql" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Content-Type: application/json" -d '{}' | jq -r . > dump.sql
+          echo "SHA256 $(sha256sum dump.sql | cut -d' ' -f1) BYTES $(wc -c < dump.sql)"
+          openssl rand -hex 32 > k.txt
+          openssl enc -aes-256-cbc -pbkdf2 -salt -pass file:k.txt -in dump.sql -out dump.enc
+          openssl pkeyutl -encrypt -pubin -inkey pub.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in k.txt -out k.enc
+          echo "LOCKED-KEY $(base64 -w0 k.enc)"
+          echo "LOCKED-DATA-BEGIN"
+          base64 -w 76 dump.enc | sed 's/^/D /'
+          echo "LOCKED-DATA-END"
+          rm -f dump.sql k.txt dump.enc k.enc pub.pem
