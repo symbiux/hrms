@@ -81,7 +81,7 @@ export default function Profile() {
               { value: 'light', label: <><Sun className="w-4 h-4" />Light</> },
               { value: 'dark', label: <><Moon className="w-4 h-4" />Dark</> },
             ]} />
-            <p className="hint">Auto follows your phone or computer setting.</p>
+            <p className="hint">Dark is the default. Auto follows your phone or computer setting.</p>
           </section>
           <section className="card p-2">
             <Link to="/payslips" className="flex items-center gap-3 px-3 min-h-[48px] rounded-xl hover:bg-surface-2"><Wallet className="w-5 h-5 text-muted" />Payslips</Link>
