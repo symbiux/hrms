@@ -3,7 +3,8 @@
 // v4: the installed app now uses the product's name and icon (Dec 2026); a new
 // name makes every phone drop the old cached copy.
 // v5: phone and desktop alerts (Dec 2026), shown by the 'push' handler below.
-const CACHE = 'hrms-v5';
+// v6: alerts show the company's own logo.
+const CACHE = 'hrms-v6';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html'])).then(() => self.skipWaiting()));
 });
@@ -30,14 +31,24 @@ self.addEventListener('fetch', (e) => {
 
 // Phone and desktop alerts: the HRMS's sender delivers an alert (title and text) and this
 // shows it as a notification, even when the app is closed.
+// Pictures: the company's own logo (big picture) and a one-colour outline of it (the small
+// icon in the phone's top bar), from the company's folder m/<company>/ that every build makes
+// for every company. If that folder isn't there yet (a company added in the last few minutes),
+// the product's pictures are used instead.
+const at = (p) => new URL(p, self.registration.scope).href;
+async function alertPictures(company) {
+  const fallback = { icon: at('icons/icon-192.png'), badge: at('icons/alert-badge.png') };
+  if (!company || !/^[0-9a-f]{16}$/.test(company)) return fallback;
+  const own = { icon: at(`m/${company}/alert-icon.png`), badge: at(`m/${company}/alert-badge.png`) };
+  try { const r = await fetch(own.icon, { method: 'HEAD' }); return r.ok ? own : fallback; } catch { return fallback; }
+}
 self.addEventListener('push', (e) => {
   let a = {};
   try { a = e.data ? e.data.json() : {}; } catch { a = { body: e.data ? e.data.text() : '' }; }
-  const icon = new URL('icons/icon-192.png', self.registration.scope).href;
-  e.waitUntil(self.registration.showNotification(a.title || 'HRMS alert', {
-    body: a.body || '', icon, badge: icon, tag: a.tag || undefined,
-    data: { url: new URL(a.url || './', self.registration.scope).href },
-  }));
+  e.waitUntil(alertPictures(a.company).then(({ icon, badge }) => self.registration.showNotification(a.title || 'HRMS alert', {
+    body: a.body || '', icon, badge, tag: a.tag || undefined,
+    data: { url: at(a.url || './') },
+  })));
 });
 
 // Tapping the alert opens the HRMS (or brings an open copy to the front).

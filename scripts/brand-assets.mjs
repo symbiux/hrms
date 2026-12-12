@@ -14,6 +14,10 @@
 //                                   "Install app" uses that company's name and logo.
 //                                   <key> is a fingerprint of the company id, so the
 //                                   list of customers can't be read from the site.
+//   * icons/alert-badge.png and m/<key>/alert-icon.png + alert-badge.png
+//                                 – the pictures on phone and desktop alerts: the company's
+//                                   logo, and a one-colour outline of it for the phone's top
+//                                   bar (see alert-icons.mjs). Made for every company.
 //   * dist/brand.json             – a fingerprint of all names and logos used, so the
 //                                   15-minute check (brand-changed.mjs) can tell
 //                                   when the owner or a company changes them and rebuild.
@@ -24,9 +28,10 @@
 // address would stop the installed app from updating. Without a product logo the
 // default icons stay. These are what someone installs before signing in; once signed
 // in, they install with their own company's name and logo (the m/ folders below).
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, copyFileSync } from 'node:fs';
 import sharp from 'sharp';
 import { fetchProductBrand, fetchCompanyBrands, brandHash, allBrandsHash } from './brand-lib.mjs';
+import { writeBadge } from './alert-icons.mjs';
 
 const root = new URL('..', import.meta.url);
 const dist = (f) => new URL(`dist/${f}`, root);
@@ -66,6 +71,8 @@ if (logo) {
   // Without the default SVG, browsers use the logo PNGs for the install dialog and home screen.
   manifest.icons = manifest.icons.filter((i) => !i.src.endsWith('.svg'));
 }
+// Small one-colour icon for alerts when no company is known (or a company has no logo).
+const productBadge = await writeBadge(logo, icon('alert-badge.png'));
 manifest.icons = manifest.icons.map((i) => ({ ...i, src: `${i.src.split('?')[0]}?v=${v}` }));
 writeFileSync(dist('manifest.webmanifest'), JSON.stringify(manifest, null, 2) + '\n');
 
@@ -97,6 +104,9 @@ for (const c of companies || []) {
     await square(own, `${dir}apple-touch-icon.png`, 180, 0.86);
     await square(own, `${dir}icon-maskable-512.png`, 512, 0.66);
   }
+  // Alert pictures: the company's logo, else the product's.
+  if (own) copyFileSync(`${dir}icon-192.png`, `${dir}alert-icon.png`); else copyFileSync(icon('icon-192.png'), `${dir}alert-icon.png`);
+  if (own) await writeBadge(own, `${dir}alert-badge.png`); else copyFileSync(icon('alert-badge.png'), `${dir}alert-badge.png`);
   const cm = {
     ...manifest,
     id: `./?app=${c.key}`,          // read against the address the app starts at
@@ -113,4 +123,4 @@ for (const c of companies || []) {
 }
 
 writeFileSync(dist('brand.json'), JSON.stringify({ name, v: allBrandsHash(brand, companies), companies: !!companies }) + '\n');
-console.log(`brand-assets: "${name}" ${m ? 'with the product logo' : 'with the default icons'} (fingerprint ${v}); ${companies ? companies.length : 0} company install file(s)`);
+console.log(`brand-assets: "${name}" ${m ? 'with the product logo' : 'with the default icons'} (fingerprint ${v}); ${companies ? companies.length : 0} company install file(s); alert badge: ${productBadge}`);

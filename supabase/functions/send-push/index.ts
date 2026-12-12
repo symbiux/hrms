@@ -4,7 +4,8 @@
 //   - The database calls this right after an alert is saved, with the alert's number and a
 //     password that only the database and this sender know (kept in Supabase's Vault).
 //   - It looks up the alert and the person's devices, and sends each device the title and
-//     text, signed with the HRMS's own key so browsers accept it.
+//     text, signed with the HRMS's own key so browsers accept it. It also says which company
+//     the alert belongs to, so the phone shows that company's logo.
 //   - A device that was switched off or uninstalled answers "gone"; it is removed so we stop
 //     sending to it. Anything else that fails is simply skipped: the alert is still under the bell.
 //   - It never sends anything unless the password matches, so nobody else can use it.
@@ -23,6 +24,13 @@ function same(a: string, b: string) {
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
+}
+
+// The folder name for a company's pictures: the first 16 characters of a fingerprint of its id
+// (the same as scripts/brand-lib.mjs companyKey), so company ids never appear in addresses.
+async function companyKey(id: string) {
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`hrms-install:${id}`)));
+  return Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
 }
 
 const reply = (status: number, body: unknown) =>
@@ -48,14 +56,22 @@ Deno.serve(async (req) => {
   const id = Number(body.id);
   if (!Number.isFinite(id)) return reply(400, { error: 'Bad request' });
 
-  const { data: note } = await db.from('notifications').select('id, employee_id, title, body').eq('id', id).maybeSingle();
+  const { data: note } = await db.from('notifications').select('id, employee_id, company_id, title, body').eq('id', id).maybeSingle();
   if (!note) return reply(404, { error: 'No such alert' });
   const { data: devices } = await db.from('push_subscriptions').select('id, endpoint, p256dh, auth').eq('employee_id', note.employee_id);
   if (!devices?.length) return reply(200, { sent: 0 });
 
   webpush.setVapidDetails(cfg.hrms_push_subject || 'mailto:alerts@example.com', cfg.hrms_push_public, cfg.hrms_push_private);
   // What the phone shows: the alert's title and text. Tapping it opens the HRMS.
-  const payload = JSON.stringify({ title: note.title, body: note.body, tag: `hrms-${note.id}`, url: '#/' });
+  // `company` tells the phone which company's logo to show (see the app's sw.js). It is the same
+  // short fingerprint of the company id that names the company's folder on the website.
+  let companyId: string | null = note.company_id;
+  if (!companyId) {
+    const { data: emp } = await db.from('employees').select('company_id').eq('id', note.employee_id).maybeSingle();
+    companyId = emp?.company_id ?? null;
+  }
+  const company = companyId ? await companyKey(companyId) : null;
+  const payload = JSON.stringify({ title: note.title, body: note.body, tag: `hrms-${note.id}`, url: '#/', company });
 
   let sent = 0, removed = 0, failed = 0;
   for (const d of devices) {
