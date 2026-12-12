@@ -33,3 +33,8 @@ Step 11 applied to the live database on 12 Dec 2026, after a copy of the changed
 function definitions was saved in the schema `backup_20261212_signoff`. Perpetual Capital has the own
 sign-in page switched on for itself. To undo: run signoff_own_login_UNDO, then revert the app commits
 d36e780 and db0ade1 on main.
+
+### 12 Dec 2026: no default sign-off words; Perpetual's boxes filled
+- `2026-12-12_fill_perpetual_signoff.sql` put Perpetual's old sign-off wording into its own Settings boxes, because the app no longer prints default words.
+- Live backup before the change: schema `backup_20261212_signoff2` (settings table).
+- Undo: run `2026-12-12_fill_perpetual_signoff_UNDO.sql`, then revert commit c8c8ca8 on main.
