@@ -112,7 +112,7 @@ function OfficeForm({ office, onClose, onSaved }) {
 }
 
 export default function Settings() {
-  const { settings, reloadBase } = useApp();
+  const { settings, reloadBase, access } = useApp();
   const toast = useToast();
   const [s, setS] = useState({ ...settings, short_saturdays: settings.short_saturdays || [1, 3], letterhead_fields: settings.letterhead_fields || [], payslip_fields: settings.payslip_fields || [], app_name: settings.app_name || DEFAULT_APP_NAME, logo_data: settings.logo_data || '', week_offs: settings.week_offs || [0],
     // Punch checks: office internet addresses are edited as one per line.
@@ -313,7 +313,8 @@ export default function Settings() {
         </form>
 
         <WorkModes />
-        <BillingSection />
+        {/* Billing is hidden for the main company (Perpetual): it is never billed. */}
+        {!access?.company?.is_default && <BillingSection />}
         <section className="card overflow-hidden self-start">
           <div className="flex items-center justify-between px-5 pt-5 pb-2"><h2 className="section-title">Office locations</h2><button className="btn-outline !min-h-[40px] text-sm" onClick={() => setOffice({ name: '', lat: '', lng: '', radius_m: 150, active: true })}><Plus className="w-4 h-4" />Add</button></div>
           {!offices.data ? <div className="p-5"><SkeletonRows rows={2} /></div> : offices.data.length === 0 ? <EmptyState icon={Building2} title="No offices yet">Add at least one office so employees can punch in. Stand in the office and tap “Use my current location”.</EmptyState> : (

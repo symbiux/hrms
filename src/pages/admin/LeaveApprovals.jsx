@@ -16,6 +16,11 @@ const DECISION = { present: 'Present', half_day: 'Half day', absent: 'Absent' };
 import { todayIST, addDays } from '../../lib/dates.js';
 import { fmtDate } from '../../lib/dates.js';
 
+// Words for the request log tab.
+const KIND = { leave: 'Leave', attendance_change: 'Attendance', regularisation: 'Regularisation', profile_change: 'Profile change', late: 'Late arrival', work_mode: 'Work mode' };
+const EVENT = { requested: ['Requested', 'bg-cobalt/10 text-cobalt'], approved: ['Approved', 'bg-present/10 text-present'], rejected: ['Rejected', 'bg-absent/10 text-absent'], cancelled: ['Cancelled', 'bg-surface-2 text-muted'], decided: ['Decided', 'bg-present/10 text-present'] };
+const stamp = (iso) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+
 const range = (l) => (l.from_date === l.to_date ? fmtDate(l.from_date) : `${fmtDate(l.from_date, { noYear: true })} – ${fmtDate(l.to_date)}`);
 
 export default function LeaveApprovals() {
@@ -31,6 +36,8 @@ export default function LeaveApprovals() {
   const modes = useAsync(() => api.listWorkModes(), []);
   const regs = useAsync(() => api.listRegularisations(), []);
   const pcr = useAsync(() => api.listProfileChanges(), []);
+  // The request log: every request received and what was done with it (only HR and admin can read it).
+  const log = useAsync(() => (tab === 'log' ? api.listRequestLog() : Promise.resolve(null)), [tab]);
   const allAtt = useAsync(() => (tab === 'balances' ? api.listAttendance({ from: settings.go_live_date }) : Promise.resolve(null)), [tab]);
   const regPending = (regs.data || []).filter((x) => x.status === 'pending');
   // Attendance requests (missed punch-out, late arrival, WFH, …) and office punches made outside the office network.
@@ -92,7 +99,7 @@ export default function LeaveApprovals() {
     <div>
       <PageHeader title="Approvals" subtitle="Leave, late arrivals, work-from-elsewhere days, regularisation and profile changes — one tap each." />
       {/* The tabs wrap onto a second row on narrower screens, so every tab (including Balances) can be seen and tapped. */}
-      <Segmented id="la-tab" value={tab} onChange={setTab} className="mb-4 max-w-full flex-wrap" options={[{ value: 'waiting', label: 'Leave', badge: waiting.length || null }, { value: 'late', label: 'Late & work mode', badge: latePending.length || null }, { value: 'reg', label: 'Regularisation', badge: regPending.length || null }, { value: 'punchout', label: 'Requests', badge: fixPending.length || null }, { value: 'network', label: 'Outside office network', badge: (ipFlags.data || []).length || null }, { value: 'profile', label: 'Profile changes', badge: pcrPending.length || null }, { value: 'all', label: 'All leave' }, { value: 'balances', label: 'Balances' }]} />
+      <Segmented id="la-tab" value={tab} onChange={(t) => { setTab(t); setFilter(''); }} className="mb-4 max-w-full flex-wrap" options={[{ value: 'waiting', label: 'Leave', badge: waiting.length || null }, { value: 'late', label: 'Late & work mode', badge: latePending.length || null }, { value: 'reg', label: 'Regularisation', badge: regPending.length || null }, { value: 'punchout', label: 'Requests', badge: fixPending.length || null }, { value: 'network', label: 'Outside office network', badge: (ipFlags.data || []).length || null }, { value: 'profile', label: 'Profile changes', badge: pcrPending.length || null }, { value: 'all', label: 'All leave' }, { value: 'balances', label: 'Balances' }, { value: 'log', label: 'Request log' }]} />
       <ErrorNote error={emps.error || leaves.error} onRetry={leaves.reload} />
 
       {loading ? <div className="card p-5"><SkeletonRows rows={5} /></div> : tab === 'waiting' ? (
@@ -204,6 +211,26 @@ export default function LeaveApprovals() {
             ); })}
           </div>
         )
+      ) : tab === 'log' ? (
+        <section className="card overflow-hidden">
+          <div className="p-4 border-b border-line/70 max-w-xs"><Select aria-label="Filter by kind of request" name="log-filter" value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">All requests</option>{Object.entries(KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></div>
+          <ErrorNote error={log.error} onRetry={log.reload} />
+          {!log.data ? <div className="p-5"><SkeletonRows rows={4} /></div> : log.data.filter((x) => !filter || x.kind === filter).length === 0 ? <EmptyState icon={Inbox} title="Nothing in the log yet">Every request staff raise, and every approval or rejection, is listed here from now on.</EmptyState> : (
+            <ul className="divide-y divide-line/60">
+              {log.data.filter((x) => !filter || x.kind === filter).map((x) => {
+                const e = byId.get(x.employee_id); const by = x.actor_id && x.actor_id !== x.employee_id ? byId.get(x.actor_id)?.full_name : null;
+                const [word, tone] = EVENT[x.event] || [x.event, 'bg-surface-2 text-muted'];
+                return (
+                  <li key={x.id} className="flex items-center gap-3 px-5 py-3 min-h-[64px]">
+                    <Avatar name={e?.full_name} size={36} />
+                    <div className="flex-1 min-w-0"><div className="font-medium truncate">{e?.full_name || 'Former employee'}</div><div className="text-[13px] text-muted truncate num">{x.summary}{by ? ` · by ${by}` : ''}</div><div className="text-[12px] text-muted num">{stamp(x.created_at)}</div></div>
+                    <span className={`pill ${tone}`}>{word}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
       ) : tab === 'all' ? (
         <section className="card overflow-hidden">
           <div className="p-4 border-b border-line/70 max-w-xs"><Select aria-label="Filter by status" name="status-filter" value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">All statuses</option><option value="pending">Waiting</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="cancelled">Cancelled</option></Select></div>

@@ -1,0 +1,32 @@
+# Once an hour, looks for anyone who punched in but never punched out, and sends an
+# in-app alert to that person and to HR (and their manager). The rule itself lives in
+# the database (notify_missed_punchouts): it waits until 2 hours after office end,
+# skips days that already have a pending fix request, and alerts each day only once.
+name: Missed punch-out alerts (HRMS)
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: missed-punch
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Send missed punch-out alerts
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          count=$(curl -sS --fail-with-body -X POST "$SUPABASE_URL/rest/v1/rpc/notify_missed_punchouts" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Content-Type: application/json" -d '{}')
+          echo "Missed punch-outs alerted this run: $count"

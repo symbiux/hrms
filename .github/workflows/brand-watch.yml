@@ -1,6 +1,7 @@
-# Every 15 minutes: if the HRMS owner changed the product name or logo
-# (owner screen → Product name), rebuild and publish the app, so the icon and
-# name of the INSTALLED app follow it. Does nothing when nothing changed.
+# Every 15 minutes: if the HRMS owner changed the product name or logo (owner screen →
+# Product name), or a company changed its own name or logo or a new company was added,
+# rebuild and publish the app, so the icon and name of the INSTALLED app follow it.
+# Does nothing when nothing changed.
 name: Update app icon
 
 on:
@@ -40,6 +41,8 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          # Private key: lets the check see each company's name and logo too.
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       - name: Publish again with the new name and icon
         if: steps.brand.outputs.changed == 'true'
         env:
