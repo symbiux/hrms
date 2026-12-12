@@ -51,3 +51,20 @@ d36e780 and db0ade1 on main.
 - Applied to the live database on 12 Dec 2026.
 - Undo: run `2026-12-12_alerts_request_log_UNDO.sql`, then revert the merge commit of branch
   alerts-log-install on main.
+
+### 12 Dec 2026: phone and desktop alerts (web push)
+- `2026-12-12_web_push.sql` lets staff turn on alerts per device (bell → "Alerts on this device", or the
+  banner on Home). Every alert under the bell is then also sent to those devices by the Edge Function
+  `send-push` (code in `supabase/functions/send-push`, deployed with "verify JWT" off because it checks
+  its own password).
+- One-time setup on each database, after the change is applied (nothing secret is typed or shown):
+  1. Deploy `send-push` to the project.
+  2. Run: `select public.push_setup('https://<project>.supabase.co/functions/v1/send-push', 'https://symbiux.github.io/hrms/');`
+     This makes the sender's password inside Vault.
+  3. Run once: `select net.http_post(url := '<same address>', body := '{"setup":true}'::jsonb, headers := '{"Content-Type":"application/json"}'::jsonb);`
+     The sender makes the signing keys and locks them in Vault. Never replace those keys: every device
+     that turned alerts on would stop getting them until it turns them on again.
+- Tested with `supabase/tests/70_web_push.sql` and on the test copy (hrms-development), where the sender
+  signed and sent an alert to Google's push service for a test device, and removed the device when
+  Google answered that it doesn't exist.
+- Undo: run `2026-12-12_web_push_UNDO.sql`, delete the `send-push` function, then revert the app commits.

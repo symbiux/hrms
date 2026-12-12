@@ -39,6 +39,8 @@ create table if not exists public.push_subscriptions (
 create index if not exists push_subscriptions_emp_idx on public.push_subscriptions (employee_id);
 alter table public.push_subscriptions enable row level security;
 revoke all on public.push_subscriptions from anon, authenticated;
+-- The sender (running with the service key) reads the devices and removes ones that are gone.
+grant select, update, delete on public.push_subscriptions to service_role;
 
 -- The public half of the signing key. The app needs it to turn alerts on; it is safe to share.
 create or replace function public.push_public_key() returns text
