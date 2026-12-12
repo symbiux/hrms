@@ -29,3 +29,7 @@ then revert commit 2f7f367 on main.
 
 Step 11 tested on 12 Dec 2026 with `supabase/tests/50_signoff_own_login.sql` (`npm run test:sql`), and its
 UNDO checked to put the three functions back exactly as they were. To undo: run signoff_own_login_UNDO.
+Step 11 applied to the live database on 12 Dec 2026, after a copy of the changed tables and all
+function definitions was saved in the schema `backup_20261212_signoff`. Perpetual Capital has the own
+sign-in page switched on for itself. To undo: run signoff_own_login_UNDO, then revert the app commits
+d36e780 and db0ade1 on main.
