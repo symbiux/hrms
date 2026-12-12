@@ -18,6 +18,7 @@ import Policies from './pages/Policies.jsx';
 import { DEFAULT_SETTINGS } from './lib/attendance.js';
 import { useTheme } from './components/hooks.js';
 import { BrandProvider, useBrand, setInstallCompany } from './components/Brand.jsx';
+import { refreshPush, forgetPushOnSignOut } from './lib/push.js';
 import { isHrRole } from './lib/roles.js';
 import { ALL_ON, pageAllowed } from './lib/features.js';
 
@@ -91,6 +92,8 @@ function Shell({ initialRecovery, initialAuthError }) {
         if (access?.company?.code) rememberCompany(access.company.code);
         // Installing the app from here gives it this company's name and logo.
         setInstallCompany(access?.company?.id || null);
+        // If this device already has phone/desktop alerts on, send them to whoever just signed in.
+        if (me) refreshPush();
         setBrand({ ...DEFAULT_SETTINGS, ...settings, company_name: settings?.company_name || access?.company?.name }, { fromAccount: true });
       }
       // The company letterhead can be large, so it loads after the app is already on screen.
@@ -113,7 +116,8 @@ function Shell({ initialRecovery, initialAuthError }) {
   useEffect(() => { refreshPending(); }, [refreshPending]);
 
   // After signing out, the sign-in page shows this device's company again (or the product name).
-  const signOut = async () => { await api.signOut(); window.history.replaceState(null, '', window.location.pathname + '#/'); setBase(null); setSession(null); reloadBrand(); setInstallCompany(null); toast.info('Signed out'); };
+  // This device also stops getting the person's phone/desktop alerts.
+  const signOut = async () => { await forgetPushOnSignOut(); await api.signOut(); window.history.replaceState(null, '', window.location.pathname + '#/'); setBase(null); setSession(null); reloadBrand(); setInstallCompany(null); toast.info('Signed out'); };
 
   const exitReset = async () => {
     await api.signOut().catch(() => {});

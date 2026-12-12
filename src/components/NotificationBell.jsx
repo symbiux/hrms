@@ -2,10 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { Bell } from 'lucide-react';
 import Modal from './Modal.jsx';
 import { api } from '../data/api.js';
+import { PushPanel } from './PushAlerts.jsx';
 
 // The bell in the menu: shows how many alerts are unread and opens the list.
 // Alerts come from the database: a request raised, approved or rejected, a missed
-// punch-out, and HR's own updates. Each person only ever sees their own.
+// punch-in or punch-out, and HR's own updates. The box at the top turns on the same alerts
+// on this phone or computer (see PushAlerts.jsx). Each person only ever sees their own.
 // The count refreshes every minute and whenever the app comes back on screen.
 
 const when = (iso) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
@@ -37,7 +39,8 @@ export default function NotificationBell({ light = false, className = '' }) {
         <Bell className="w-[19px] h-[19px]" />
         {unread.length > 0 && <span className="absolute -top-0.5 -right-0.5 num text-[11px] font-semibold rounded-full bg-cobalt text-white px-1.5 min-w-[18px] text-center leading-[18px]">{unread.length > 9 ? '9+' : unread.length}</span>}
       </button>
-      <Modal open={open} onClose={close} title="Alerts" subtitle="Requests, approvals, missed punch-outs and updates from HR.">
+      <Modal open={open} onClose={close} title="Alerts" subtitle="Requests, approvals, missed punches and updates from HR.">
+        <PushPanel />
         {list.length === 0 ? <p className="text-muted text-[15px] py-6 text-center">No alerts yet.</p> : (
           <ul className="space-y-2">
             {list.map((n) => (
