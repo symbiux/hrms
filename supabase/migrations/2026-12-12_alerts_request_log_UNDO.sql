@@ -1,5 +1,5 @@
 -- Undo for 2026-12-12_alerts_request_log.sql.
--- Stops the request alerts and missed punch-out alerts, removes the request log
+-- Stops the request alerts and missed punch-in and punch-out alerts, removes the request log
 -- (its lines are deleted) and puts my_access() back as it was.
 -- Alerts already sent stay in people's notification lists.
 drop trigger if exists hrms_request_watch on public.leave_requests;
@@ -11,6 +11,8 @@ drop function if exists public.request_watch();
 drop function if exists public.request_event(text, text, jsonb);
 drop function if exists public.request_words(text, jsonb);
 drop function if exists public.notify_missed_punchouts();
+drop function if exists public.notify_missed_punchins(timestamptz);
+drop table if exists public.missed_punchin_alerts;
 drop function if exists public.alert_desk(uuid);
 drop function if exists public.alert_people(uuid[], text, text, uuid);
 drop table if exists public.request_log;

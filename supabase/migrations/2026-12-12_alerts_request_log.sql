@@ -18,6 +18,8 @@
 --  3. Missed punch-out: notify_missed_punchouts() alerts the employee, HR, the admin
 --     and the manager when someone punched in but has no punch-out one hour after
 --     office end. Each day is alerted once. A GitHub workflow runs it every half hour.
+--  3b. Missed punch-in (always on): notify_missed_punchins() alerts the same people when
+--     someone has no punch-in 1 hour after office start on a working day.
 --  4. my_access() now says whether the company is the main company (is_default),
 --     so the app can hide the Billing section for it.
 --
@@ -205,6 +207,70 @@ begin
 end $$;
 revoke all on function public.notify_missed_punchouts() from public, anon, authenticated;
 grant execute on function public.notify_missed_punchouts() to service_role;
+
+-- ---------------------------------------------------------------- 3b. missed punch-in
+-- Always on: no company can switch it off. On a working day, 1 hour after office
+-- start, anyone with no punch-in is alerted, and so are HR, the admin and their
+-- manager. Not alerted: week offs (including Saturdays the Saturday rule makes off),
+-- holidays, anyone on leave that day (approved or still waiting), anyone who already
+-- asked for an attendance fix for the day, days HR has already marked, and staff who
+-- had not started yet. Each person is alerted once a day.
+create table if not exists public.missed_punchin_alerts (
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  work_date   date not null,
+  company_id  uuid,
+  created_at  timestamptz not null default now(),
+  primary key (employee_id, work_date)
+);
+-- Only the check itself writes here; nobody reads it from the app.
+alter table public.missed_punchin_alerts enable row level security;
+revoke all on public.missed_punchin_alerts from anon, authenticated;
+
+-- p_at is the time to check as of; it is always "now", except in the tests.
+create or replace function public.notify_missed_punchins(p_at timestamptz default now()) returns integer
+language plpgsql security definer set search_path = public as $$
+declare r record; n int := 0; v_today date := (p_at at time zone 'Asia/Kolkata')::date;
+begin
+  for r in
+    select e.id, e.full_name, e.company_id, s.office_start
+      from public.employees e
+      join public.companies c on c.id = e.company_id
+      join public.settings s on s.company_id = e.company_id
+     where e.active and c.status = 'active' and coalesce(c.subscription_status, 'active') <> 'expired'
+       -- 1 hour after office start, still the same day
+       and p_at > ((v_today + coalesce(s.office_start, '10:00')) at time zone 'Asia/Kolkata') + interval '1 hour'
+       -- a working day: not a week off, not a holiday
+       and coalesce(public.saturday_kind(v_today, s) <> 'off',
+                    not (extract(dow from v_today)::int = any (coalesce(s.week_offs, array[0]))))
+       and not exists (select 1 from public.holidays h where h.company_id = e.company_id and h.date = v_today)
+       -- had started by today
+       and (e.joining_date is null or e.joining_date <= v_today)
+       and (e.created_at at time zone 'Asia/Kolkata')::date <= v_today
+       and (s.go_live_date is null or s.go_live_date <= v_today)
+       -- no punch-in, and HR hasn't marked the day
+       and not exists (select 1 from public.attendance a where a.employee_id = e.id and a.work_date = v_today
+                         and (a.in_time is not null or a.override_status is not null))
+       -- not on leave (approved or waiting), no fix request for the day
+       and not exists (select 1 from public.leave_requests l where l.employee_id = e.id
+                         and l.status in ('approved', 'pending') and v_today between l.from_date and l.to_date)
+       and not exists (select 1 from public.attendance_regularizations q where q.employee_id = e.id
+                         and q.work_date = v_today and q.status in ('pending', 'decided'))
+       and not exists (select 1 from public.missed_punchin_alerts m where m.employee_id = e.id and m.work_date = v_today)
+  loop
+    insert into public.missed_punchin_alerts (employee_id, work_date, company_id) values (r.id, v_today, r.company_id)
+      on conflict do nothing;
+    if not found then continue; end if;   -- another run got there first
+    perform public.alert_people(array[r.id], 'You haven’t punched in today',
+      to_char(v_today, 'Dy DD Mon') || ': no punch-in yet. Punch in now, or apply for leave or an attendance correction if you’re not working today.');
+    perform public.alert_people(public.alert_desk(r.id), 'No punch-in yet: ' || r.full_name,
+      to_char(v_today, 'Dy DD Mon') || ': office started at ' || lower(to_char(coalesce(r.office_start, '10:00'), 'HH12:MI am'))
+      || ', no punch-in and no leave.', r.id);
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+revoke all on function public.notify_missed_punchins(timestamptz) from public, anon, authenticated;
+grant execute on function public.notify_missed_punchins(timestamptz) to service_role;
 
 -- ---------------------------------------------------------------- 4. main company flag
 create or replace function public.my_access() returns json

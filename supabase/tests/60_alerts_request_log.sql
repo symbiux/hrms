@@ -97,6 +97,29 @@ select pg_temp.ok(not has_function_privilege('authenticated', 'public.notify_mis
                and not has_function_privilege('anon', 'public.notify_missed_punchouts()', 'execute'), 'only the scheduled job can run the check');
 select pg_temp.ok(not has_function_privilege('authenticated', 'public.alert_people(uuid[], text, text, uuid)', 'execute'), 'nobody can send alerts directly');
 
+-- ---------------------------------------------------------------- missed punch-in (always on)
+-- Mon 14 Dec 2026, office starts at 10:00 (the default). HR and the manager punched in; Ezra didn't.
+insert into attendance (employee_id, work_date, in_time) values
+  ('33333333-0000-0000-0000-0000000000e1', '2026-12-14', '2026-12-14 09:55+05:30'), ('33333333-0000-0000-0000-0000000000e3', '2026-12-14', '2026-12-14 09:58+05:30'),
+  ('33333333-0000-0000-0000-0000000000e1', '2026-12-17', '2026-12-17 09:55+05:30'), ('33333333-0000-0000-0000-0000000000e3', '2026-12-17', '2026-12-17 09:58+05:30');
+select pg_temp.ok(notify_missed_punchins('2026-12-14 10:45+05:30') = 0, 'no punch-in alert before 1 hour after office start');
+select notify_missed_punchins('2026-12-14 11:05+05:30') \g /dev/null
+select pg_temp.ok((select count(*) from missed_punchin_alerts where company_id = '33333333-0000-0000-0000-000000000001' and work_date = '2026-12-14') = 1 and exists (select 1 from missed_punchin_alerts where employee_id = '33333333-0000-0000-0000-0000000000e2' and work_date = '2026-12-14'), 'only the person without a punch-in is found');
+select pg_temp.ok(pg_temp.alerts('33333333-0000-0000-0000-0000000000e2', 'You haven’t punched in today') = 1, 'the employee is told they haven''t punched in');
+select pg_temp.ok(pg_temp.alerts('33333333-0000-0000-0000-0000000000e1', 'No punch-in yet: Ezra') = 1, 'HR is told about the missing punch-in');
+select pg_temp.ok(pg_temp.alerts('33333333-0000-0000-0000-0000000000e3', 'No punch-in yet: Ezra') = 1, 'the manager is told about the missing punch-in');
+select notify_missed_punchins('2026-12-14 12:05+05:30') \g /dev/null
+select pg_temp.ok(pg_temp.alerts('33333333-0000-0000-0000-0000000000e2', 'You haven’t punched in today') = 1, 'each person is alerted about a missing punch-in once a day');
+insert into holidays (company_id, date, name) values ('33333333-0000-0000-0000-000000000001', '2026-12-15', 'Test holiday');
+select notify_missed_punchins('2026-12-15 11:30+05:30') \g /dev/null
+select pg_temp.ok((select count(*) from missed_punchin_alerts where company_id = '33333333-0000-0000-0000-000000000001' and work_date = '2026-12-15') = 0, 'no punch-in alerts on a holiday');
+select notify_missed_punchins('2026-12-20 11:30+05:30') \g /dev/null
+select pg_temp.ok((select count(*) from missed_punchin_alerts where company_id = '33333333-0000-0000-0000-000000000001' and work_date = '2026-12-20') = 0, 'no punch-in alerts on a week off (Sunday)');
+insert into leave_requests (company_id, employee_id, from_date, to_date, days, paid, status) values ('33333333-0000-0000-0000-000000000001', '33333333-0000-0000-0000-0000000000e2', '2026-12-17', '2026-12-17', 1, true, 'approved');
+select notify_missed_punchins('2026-12-17 11:30+05:30') \g /dev/null
+select pg_temp.ok((select count(*) from missed_punchin_alerts where company_id = '33333333-0000-0000-0000-000000000001' and work_date = '2026-12-17') = 0, 'no punch-in alert for someone on leave');
+select pg_temp.ok(not has_function_privilege('authenticated', 'public.notify_missed_punchins(timestamptz)', 'execute'), 'only the scheduled job can run the punch-in check');
+
 -- ---------------------------------------------------------------- late arrival (a request inside the attendance row)
 insert into attendance (employee_id, work_date, in_time, late_minutes, late_reason) values ('33333333-0000-0000-0000-0000000000e2', '2026-12-10', '2026-12-10 10:30+05:30', 60, 'Train delayed');
 update attendance set late_status = 'pending' where employee_id = '33333333-0000-0000-0000-0000000000e2' and work_date = '2026-12-10';

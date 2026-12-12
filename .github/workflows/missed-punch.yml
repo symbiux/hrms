@@ -1,8 +1,11 @@
-# Every half hour, looks for anyone who punched in but never punched out, and sends an
-# in-app alert to that person and to HR (and their manager). The rule itself lives in
-# the database (notify_missed_punchouts): it waits until 1 hour after office end,
-# skips days that already have a pending fix request, and alerts each day only once.
-name: Missed punch-out alerts (HRMS)
+# Every half hour: sends in-app alerts for missed punches, to the person and to HR,
+# the admin and their manager. Always on: no company can switch these off.
+# The rules live in the database:
+#   * notify_missed_punchins:  no punch-in 1 hour after office start on a working day
+#                              (not on week offs, holidays or leave days).
+#   * notify_missed_punchouts: punched in but no punch-out 1 hour after office end.
+# Each person is alerted once per day for each.
+name: Missed punch alerts (HRMS)
 
 on:
   schedule:
@@ -21,12 +24,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Send missed punch-out alerts
+      - name: Send missed punch alerts
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          count=$(curl -sS --fail-with-body -X POST "$SUPABASE_URL/rest/v1/rpc/notify_missed_punchouts" \
-            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
-            -H "Content-Type: application/json" -d '{}')
-          echo "Missed punch-outs alerted this run: $count"
+          call() {
+            curl -sS --fail-with-body -X POST "$SUPABASE_URL/rest/v1/rpc/$1" \
+              -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+              -H "Content-Type: application/json" -d '{}'
+          }
+          echo "Missed punch-ins alerted: $(call notify_missed_punchins)"
+          echo "Missed punch-outs alerted: $(call notify_missed_punchouts)"
