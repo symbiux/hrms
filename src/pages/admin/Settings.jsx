@@ -13,7 +13,7 @@ import Modal from '../../components/Modal.jsx';
 import { api, friendlyError } from '../../data/api.js';
 import { DAY_SHORT, fmtDate, dayName, todayIST } from '../../lib/dates.js';
 import { isEmail, isIpRange } from '../../lib/validate.js';
-import { SIGN_OFF_DEFAULTS } from '../../lib/signOff.js';
+import { SIGN_OFF_EXAMPLES } from '../../lib/signOff.js';
 import * as importers from '../../lib/importers.js';
 
 export const ONBOARDING_DEFAULT = `Dear {first_name},
@@ -292,16 +292,16 @@ export default function Settings() {
             </Field>
           </div>
           <div className="pt-5 border-t border-line/70">
-            {/* Sign-off: each company writes its own closing words for its documents. Empty box = the grey example. */}
+            {/* Sign-off: each company writes its own closing words. There are no default words: an empty box prints nothing. */}
             <h2 className="section-title">Sign-off on documents</h2>
-            <p className="hint !mt-0.5">Your own closing words, for example “Yours sincerely,” or “Best regards,”. Write {'{company}'} where your company’s name should go. Leave a box empty to use the example shown in it.</p>
-            <Field label="HR letters" htmlFor="sign_off_letter" className="mt-3" hint="Printed above the signature on offer, experience and other letters. The first line is normal, the next lines are bold.">
-              <textarea id="sign_off_letter" className="input py-2.5 min-h-[72px]" maxLength={300} value={s.sign_off_letter || ''} onChange={set('sign_off_letter')} placeholder={SIGN_OFF_DEFAULTS.letter} />
+            <p className="hint !mt-0.5">Your own closing words, for example “Yours sincerely,” or “Best regards,”. Write {'{company}'} where your company’s name should go. Nothing is printed from an empty box.</p>
+            <Field label="HR letters" htmlFor="sign_off_letter" className="mt-3" hint={`Printed above the signature on offer, experience and other letters. The first line is normal, the next lines are bold. Example: ${SIGN_OFF_EXAMPLES.letter.replace('\n', ' / ')}`}>
+              <textarea id="sign_off_letter" className="input py-2.5 min-h-[72px]" maxLength={300} value={s.sign_off_letter || ''} onChange={set('sign_off_letter')} />
             </Field>
-            <Field label="Payslip emails" htmlFor="sign_off_email" className="mt-3" hint="The last lines of the email that sends each payslip.">
-              <textarea id="sign_off_email" className="input py-2.5 min-h-[72px]" maxLength={300} value={s.sign_off_email || ''} onChange={set('sign_off_email')} placeholder={SIGN_OFF_DEFAULTS.email} />
+            <Field label="Payslip emails" htmlFor="sign_off_email" className="mt-3" hint={`The last lines of the email that sends each payslip. Example: ${SIGN_OFF_EXAMPLES.email.replace('\n', ' / ')}`}>
+              <textarea id="sign_off_email" className="input py-2.5 min-h-[72px]" maxLength={300} value={s.sign_off_email || ''} onChange={set('sign_off_email')} />
             </Field>
-            <TextInput label="Note at the bottom of salary slips" name="sign_off_payslip" className="mt-3" maxLength={160} value={s.sign_off_payslip || ''} onChange={set('sign_off_payslip')} placeholder={SIGN_OFF_DEFAULTS.payslip} />
+            <TextInput label="Note at the bottom of salary slips" name="sign_off_payslip" className="mt-3" maxLength={160} value={s.sign_off_payslip || ''} onChange={set('sign_off_payslip')} hint={`Example: ${SIGN_OFF_EXAMPLES.payslip}`} />
           </div>
           <div className="pt-5 border-t border-line/70">
             <h2 className="section-title">On-boarding email</h2>

@@ -91,7 +91,8 @@ export default function LeaveApprovals() {
   return (
     <div>
       <PageHeader title="Approvals" subtitle="Leave, late arrivals, work-from-elsewhere days, regularisation and profile changes — one tap each." />
-      <Segmented id="la-tab" value={tab} onChange={setTab} className="mb-4 max-w-full overflow-x-auto scrollbar-none" options={[{ value: 'waiting', label: 'Leave', badge: waiting.length || null }, { value: 'late', label: 'Late & work mode', badge: latePending.length || null }, { value: 'reg', label: 'Regularisation', badge: regPending.length || null }, { value: 'punchout', label: 'Requests', badge: fixPending.length || null }, { value: 'network', label: 'Outside office network', badge: (ipFlags.data || []).length || null }, { value: 'profile', label: 'Profile changes', badge: pcrPending.length || null }, { value: 'all', label: 'All leave' }, { value: 'balances', label: 'Balances' }]} />
+      {/* The tabs wrap onto a second row on narrower screens, so every tab (including Balances) can be seen and tapped. */}
+      <Segmented id="la-tab" value={tab} onChange={setTab} className="mb-4 max-w-full flex-wrap" options={[{ value: 'waiting', label: 'Leave', badge: waiting.length || null }, { value: 'late', label: 'Late & work mode', badge: latePending.length || null }, { value: 'reg', label: 'Regularisation', badge: regPending.length || null }, { value: 'punchout', label: 'Requests', badge: fixPending.length || null }, { value: 'network', label: 'Outside office network', badge: (ipFlags.data || []).length || null }, { value: 'profile', label: 'Profile changes', badge: pcrPending.length || null }, { value: 'all', label: 'All leave' }, { value: 'balances', label: 'Balances' }]} />
       <ErrorNote error={emps.error || leaves.error} onRetry={leaves.reload} />
 
       {loading ? <div className="card p-5"><SkeletonRows rows={5} /></div> : tab === 'waiting' ? (

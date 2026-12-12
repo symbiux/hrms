@@ -371,10 +371,11 @@ ok('Aadhaar, PAN, mobile', () => {
 
 
 console.log('\nSign-off on documents');
-ok('Own words with {company}, empty box falls back to the usual wording', () => {
+ok('Own words with {company}; an empty box prints nothing (no default words)', () => {
   assert.equal(signOffText({ sign_off_letter: 'Best regards,\nFor {company}' }, 'letter', 'Acme'), 'Best regards,\nFor Acme');
-  assert.equal(signOffText({ sign_off_letter: '   ' }, 'letter', 'Acme'), 'Yours sincerely,\nFor Acme');
-  assert.equal(signOffText({}, 'email', 'Acme'), 'Warm regards,\nHR Team, Acme');
+  assert.equal(signOffText({ sign_off_letter: '   ' }, 'letter', 'Acme'), '');
+  assert.equal(signOffText({}, 'email', 'Acme'), '');
+  assert.equal(signOffText({}, 'payslip', 'Acme'), '');
   assert.equal(signOffText({ sign_off_payslip: 'Signed digitally.' }, 'payslip', 'Acme'), 'Signed digitally.');
   assert.equal(companyHead({ sign_off_letter: 'Thanks,' }, 'letter').signOff.letter, 'Thanks,');
   assert.ok(!Object.keys(companyHead({ sign_off_letter: 'Thanks,' }, 'letter')).includes('signOff')); // not printed as a letterhead field

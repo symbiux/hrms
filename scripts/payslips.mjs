@@ -152,9 +152,7 @@ Days paid: ${slip.paid_days} of ${slip.days_in_month}
 
 You can also download it any time from ${app} → Payslips.
 If anything looks wrong, just reply to this email.
-
-${closing}
-—
+${closing ? `\n${closing}\n` : ''}—
 Sent by ${app}`;
   const html = `<!doctype html><html><body style="margin:0;background:#F3F5F9;font-family:Segoe UI,Arial,sans-serif;color:#121A2B">
 <table width="100%" cellpadding="0" cellspacing="0" style="background:#F3F5F9;padding:24px 12px"><tr><td align="center">
@@ -169,7 +167,7 @@ ${lh.header || `<tr><td style="background:#15233F;padding:20px 28px;color:#fff;f
 <div style="font-size:13px;color:#5B6475;margin-top:4px">${slip.paid_days} of ${slip.days_in_month} days paid</div>
 </td></tr></table>
 <p style="margin:20px 0 0;font-size:14px;color:#5B6475;line-height:1.5">You can also download it any time from ${esc(app)} → Payslips. If anything looks wrong, just reply to this email.</p>
-<p style="margin:24px 0 0;font-size:15px">${closing.split('\n').map(esc).join('<br>')}</p>
+${closing ? `<p style="margin:24px 0 0;font-size:15px">${closing.split('\n').map(esc).join('<br>')}</p>` : ''}
 </td></tr>
 <tr><td style="padding:14px 28px;border-top:1px solid #E3E7EE;font-size:12px;color:#8B93A1">Sent by ${esc(app)} · This is an automated email with your confidential salary details.</td></tr>
 ${lh.footer}

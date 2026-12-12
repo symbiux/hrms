@@ -2,7 +2,8 @@
 //
 // A company can write its own closing words, for example "Yours sincerely,"
 // or "Best regards,". {company} in the text is replaced with the company's
-// name when the document is made. An empty box means "use the default below".
+// name when the document is made. There are no default words: an empty box
+// means nothing is printed in that place, so every company writes its own.
 //
 //   letter  – the closing lines on HR letters (offer, experience and so on).
 //             The first line is printed normally, the lines after it in bold,
@@ -10,7 +11,8 @@
 //   email   – the closing lines of the payslip email sent to staff.
 //   payslip – the small note at the bottom of every salary slip PDF.
 
-export const SIGN_OFF_DEFAULTS = {
+// Examples only, shown as hints in Settings. They are never printed by themselves.
+export const SIGN_OFF_EXAMPLES = {
   letter: 'Yours sincerely,\nFor {company}',
   email: 'Warm regards,\nHR Team, {company}',
   payslip: 'This is a computer-generated salary slip and does not require a signature.',
@@ -19,10 +21,9 @@ export const SIGN_OFF_DEFAULTS = {
 // Which settings column holds each kind of sign-off.
 export const SIGN_OFF_COLUMNS = { letter: 'sign_off_letter', email: 'sign_off_email', payslip: 'sign_off_payslip' };
 
-/** The sign-off a company chose (or the default), still with {company} in it. */
+/** The sign-off the company wrote, still with {company} in it. Empty when it wrote none. */
 export function signOffTemplate(settings = {}, kind = 'letter') {
-  const own = String(settings?.[SIGN_OFF_COLUMNS[kind]] ?? '').trim();
-  return own || SIGN_OFF_DEFAULTS[kind];
+  return String(settings?.[SIGN_OFF_COLUMNS[kind]] ?? '').trim();
 }
 
 /** Put the company's name in place of {company}. Returns the finished text. */

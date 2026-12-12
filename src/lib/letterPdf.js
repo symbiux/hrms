@@ -1,7 +1,7 @@
 // HR letter PDF on the company letterhead.
 import { A4, M, C, newDoc, pen, letterhead, footer, contentBottom } from './pdfCommon.js';
 import { fmtDate } from './dates.js';
-import { fillSignOff, SIGN_OFF_DEFAULTS } from './signOff.js';
+import { fillSignOff } from './signOff.js';
 
 /**
  * letter: { title, refNo, date, subject, body, to: { full_name, designation, emp_code, department }, signatory: { name, designation } }
@@ -51,7 +51,9 @@ export async function letterPdf({ letter, company, brand, head }) {
 
   // Closing lines: the company's own sign-off (Settings → Sign-off on documents),
   // e.g. "Yours sincerely," then "For Acme Traders". First line normal, the rest bold.
-  const closing = fillSignOff(head?.signOff?.letter || SIGN_OFF_DEFAULTS.letter, head?.name || company.name).split('\n');
+  // If the company wrote none, no closing words are printed (just the signature line).
+  const closingText = fillSignOff(head?.signOff?.letter || '', head?.name || company.name);
+  const closing = closingText ? closingText.split('\n') : [];
   await need(95 + 15 * closing.length);
   y -= 10;
   for (const [i, line] of closing.entries()) {
