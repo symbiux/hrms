@@ -5,6 +5,7 @@ import { BarChart, Bar, XAxis, ResponsiveContainer, Tooltip, AreaChart, Area, Ce
 import { Bell, LogIn, LogOut, CheckCircle2, CalendarHeart, Cake, ArrowUpRight, Plane, Navigation } from 'lucide-react';
 import PunchDial from '../components/PunchDial.jsx';
 import Modal from '../components/Modal.jsx';
+import { PushBanner } from '../components/PushAlerts.jsx';
 import { Field } from '../components/ui.jsx';
 import { useApp } from '../components/AppContext.jsx';
 import { useAsync, useGeolocation, getFreshPosition, vibrate } from '../components/hooks.js';
@@ -209,6 +210,8 @@ export default function Home() {
         <p className="text-muted mt-1 text-[15px]">{me.designation}{me.department ? ` · ${me.department}` : ''}</p>
       </div>
       <ErrorNote error={att.error || leaves.error} onRetry={() => { att.reload(); leaves.reload(); }} />
+      {/* One-time invitation to get alerts on this phone or computer. */}
+      <PushBanner />
       {unread.length > 0 && (
         <section className="card p-4 sm:p-5 mb-4 border-cobalt/30" aria-live="polite">
           <div className="flex items-center justify-between gap-3 mb-2"><h2 className="section-title flex items-center gap-2"><Bell className="w-[18px] h-[18px] text-cobalt" />New alerts</h2>

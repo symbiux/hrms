@@ -248,6 +248,13 @@ function liveApi() {
     // HR and admin: every request raised and every action on it (see request_log in the database).
     async listRequestLog({ limit = 300 } = {}) { return unwrap(await sb.from('request_log').select('*').order('created_at', { ascending: false }).limit(limit)); },
     async markNotificationsRead(ids) { if (ids.length) unwrap(await sb.from('notifications').update({ read_at: new Date().toISOString() }).in('id', ids)); },
+    // Phone and desktop alerts (web push): see src/lib/push.js and the web_push database change.
+    async pushPublicKey() { return unwrap(await sb.rpc('push_public_key')); },
+    async savePushSubscription({ endpoint, keys }, userAgent) {
+      unwrap(await sb.rpc('save_push_subscription', { p_endpoint: endpoint, p_p256dh: keys.p256dh, p_auth: keys.auth, p_user_agent: userAgent || null }));
+    },
+    async deletePushSubscription(endpoint) { unwrap(await sb.rpc('delete_push_subscription', { p_endpoint: endpoint })); },
+    async sendTestPush() { unwrap(await sb.rpc('send_test_push')); },
     async listCompanyDocs() { return unwrap(await sb.from('company_documents').select('*').order('category').order('title')); },
     async uploadCompanyDoc({ file, title, category, onboarding }) {
       const path = `${folder()}${Date.now()}-${file.name.replace(/[^\w.-]+/g, '_')}`;
@@ -540,6 +547,11 @@ function demoApi() {
     async removeLetterhead() { requireHr(); await wait(); db.letterhead = null; save(); },
     async listNotifications() { await wait(80); return clone((db.notes || []).filter((n) => n.employee_id === uid()).sort((a, b) => b.created_at.localeCompare(a.created_at))); },
     async markNotificationsRead(ids) { (db.notes || []).forEach((n) => { if (ids.includes(n.id)) n.read_at = new Date().toISOString(); }); save(); },
+    // Demo: phone and desktop alerts are not available (no key), so the switch stays hidden.
+    async pushPublicKey() { return null; },
+    async savePushSubscription() {},
+    async deletePushSubscription() {},
+    async sendTestPush() {},
     // Demo: no request log is kept, so the list is empty.
     async listRequestLog() { await wait(80); return []; },
     async listCompanyDocs() { await wait(); return clone((db.companyDocs || []).map(({ data_url: _d, ...d }) => d)); },
