@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { MapPin, Plus, Trash2, Crosshair, ExternalLink, CalendarPlus, Building2, ImageUp, RotateCcw, FileSpreadsheet } from 'lucide-react';
+import { MapPin, Plus, Trash2, Crosshair, ExternalLink, CalendarPlus, Building2, ImageUp, FileSpreadsheet } from 'lucide-react';
 import ImportDialog from '../../components/ImportDialog.jsx';
 import LetterheadSettings from '../../components/LetterheadSettings.jsx';
 import BillingSection from '../../components/BillingSection.jsx';
@@ -197,7 +197,8 @@ export default function Settings() {
               <div className="flex flex-wrap gap-2">
                 <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" className="hidden" onChange={pickLogo} />
                 <button type="button" className="btn-outline" onClick={() => fileRef.current?.click()}><ImageUp className="w-4 h-4" />Upload logo</button>
-                {s.logo_data && <button type="button" className="btn-ghost" onClick={() => setS((x) => ({ ...x, logo_data: '' }))}><RotateCcw className="w-4 h-4" />Use default</button>}
+                {/* No "Use default" button here on purpose: the SaaS owner asked that companies keep a logo
+                    once one is uploaded. To change it, HR uploads a new one. */}
               </div>
             </div>
             <p className="hint">Square images look best. PNG, JPG, SVG or WebP; it’s resized to 256 × 256. The menu and browser tab update straight away. The app installed on phones shows the HRMS product’s own name and icon.</p>
