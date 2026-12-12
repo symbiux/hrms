@@ -17,7 +17,7 @@ import Profile from './pages/Profile.jsx';
 import Policies from './pages/Policies.jsx';
 import { DEFAULT_SETTINGS } from './lib/attendance.js';
 import { useTheme } from './components/hooks.js';
-import { BrandProvider, useBrand } from './components/Brand.jsx';
+import { BrandProvider, useBrand, setInstallCompany } from './components/Brand.jsx';
 import { isHrRole } from './lib/roles.js';
 import { ALL_ON, pageAllowed } from './lib/features.js';
 
@@ -85,9 +85,12 @@ function Shell({ initialRecovery, initialAuthError }) {
       // name; everyone else sees their own company's. Remembered for the next refresh.
       if (!me && access?.is_platform_admin) {
         rememberCompany(null);
+        setInstallCompany(null);
         api.platformBranding().then((b) => b && setBrand(b, { fromAccount: true })).catch(() => {});
       } else {
         if (access?.company?.code) rememberCompany(access.company.code);
+        // Installing the app from here gives it this company's name and logo.
+        setInstallCompany(access?.company?.id || null);
         setBrand({ ...DEFAULT_SETTINGS, ...settings, company_name: settings?.company_name || access?.company?.name }, { fromAccount: true });
       }
       // The company letterhead can be large, so it loads after the app is already on screen.
@@ -110,7 +113,7 @@ function Shell({ initialRecovery, initialAuthError }) {
   useEffect(() => { refreshPending(); }, [refreshPending]);
 
   // After signing out, the sign-in page shows this device's company again (or the product name).
-  const signOut = async () => { await api.signOut(); window.history.replaceState(null, '', window.location.pathname + '#/'); setBase(null); setSession(null); reloadBrand(); toast.info('Signed out'); };
+  const signOut = async () => { await api.signOut(); window.history.replaceState(null, '', window.location.pathname + '#/'); setBase(null); setSession(null); reloadBrand(); setInstallCompany(null); toast.info('Signed out'); };
 
   const exitReset = async () => {
     await api.signOut().catch(() => {});

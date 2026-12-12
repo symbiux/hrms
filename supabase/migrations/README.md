@@ -38,3 +38,16 @@ d36e780 and db0ade1 on main.
 - `2026-12-12_fill_perpetual_signoff.sql` put Perpetual's old sign-off wording into its own Settings boxes, because the app no longer prints default words.
 - Live backup before the change: schema `backup_20261212_signoff2` (settings table).
 - Undo: run `2026-12-12_fill_perpetual_signoff_UNDO.sql`, then revert commit c8c8ca8 on main.
+
+### 12 Dec 2026: alerts, request log, company install icon
+- `2026-12-12_alerts_request_log.sql` adds in-app alerts for requests (raised, approved, rejected),
+  missed punch-in alerts (1 hour after office start on working days) and missed punch-out alerts
+  (1 hour after office end), the Request log for HR and admin, and tells the app which company is the
+  default (so Perpetual's Settings hide Billing). The alert checks run every 30 minutes from the
+  "Missed punch alerts (HRMS)" workflow.
+- Tested with `supabase/tests/60_alerts_request_log.sql` (`npm run test:sql`) and on the test copy.
+- Live backup before the change: schema `backup_20261212_alerts` (every table, plus all function and
+  trigger definitions). A full export of the live database is also saved outside the database.
+- Applied to the live database on 12 Dec 2026.
+- Undo: run `2026-12-12_alerts_request_log_UNDO.sql`, then revert the merge commit of branch
+  alerts-log-install on main.

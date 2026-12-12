@@ -41,9 +41,8 @@ export function BrandProvider({ children }) {
     if (hasLink || !brand.fromAccount) reload();
   }, [reload]); // eslint-disable-line react-hooks/exhaustive-deps -- only when the app first opens
   useEffect(() => { document.title = brand.name; }, [brand.name]);
-  // The browser-tab icon follows the company's logo. The home-screen icon (apple-touch-icon
-  // and the manifest) is left alone: the installed app always shows the HRMS product's
-  // own name and logo, which the build writes in (scripts/brand-assets.mjs).
+  // The browser-tab icon follows the company's logo. The home-screen icon and name are
+  // handled by setInstallCompany below.
   useEffect(() => {
     for (const link of document.querySelectorAll('link[rel~="icon"]')) {
       if (!link.dataset.defaultHref) link.dataset.defaultHref = link.getAttribute('href');
@@ -56,6 +55,60 @@ export function BrandProvider({ children }) {
 }
 
 export const useBrand = () => useContext(Ctx);
+
+// ---- Installing the app with the company's own name and logo ----
+// Before signing in, "Install app" / "Add to Home Screen" uses the HRMS product's name
+// and logo. Once someone signs in, the phone is pointed at their company's own install
+// file (made at publish time in m/<key>/, see scripts/brand-assets.mjs), so the app they
+// install carries their company's name and logo. Signing out points it back.
+// The choice is remembered on this device, so an installed app opens with the right
+// install file even before the account has loaded.
+const INSTALL_CACHE = 'hrms-install-company';
+
+/** The same short fingerprint of the company id that the publish step uses for the folder name. */
+async function companyKey(id) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`hrms-install:${id}`));
+  return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
+}
+
+function setHead(selector, attr, value) {
+  const el = document.querySelector(selector);
+  if (!el) return;
+  if (!el.dataset.productValue) el.dataset.productValue = el.getAttribute(attr) || '';
+  el.setAttribute(attr, value ?? el.dataset.productValue);
+}
+
+/** Point the page at a company's install file (cm = its manifest, key = its folder), or back to the product's (null). */
+function applyInstall(key, cm) {
+  const base = key ? `./m/${key}/` : '';
+  setHead('link[rel="manifest"]', 'href', key ? `${base}manifest.webmanifest` : null);
+  // iPhones don't read the manifest: they use these two.
+  setHead('link[rel="apple-touch-icon"]', 'href', cm?.apple_touch_icon ? new URL(cm.apple_touch_icon, new URL(base, window.location.href)).href : null);
+  setHead('meta[name="apple-mobile-web-app-title"]', 'content', cm?.name || null);
+}
+
+/**
+ * companyId: the signed-in person's company, or null (signed out, or the HRMS owner).
+ * If that company has no install file yet (added since the last publish), the product's
+ * stays; the 15-minute check publishes again and the company's file appears.
+ */
+export async function setInstallCompany(companyId) {
+  try {
+    if (!companyId) { localStorage.removeItem(INSTALL_CACHE); applyInstall(null); return; }
+    const key = await companyKey(companyId);
+    const r = await fetch(`./m/${key}/manifest.webmanifest`, { cache: 'no-cache' });
+    if (!r.ok) { localStorage.removeItem(INSTALL_CACHE); applyInstall(null); return; }
+    const cm = await r.json();
+    applyInstall(key, cm);
+    localStorage.setItem(INSTALL_CACHE, JSON.stringify({ key, name: cm.name, apple_touch_icon: cm.apple_touch_icon }));
+  } catch { /* offline or blocked: keep whatever is there */ }
+}
+
+// On opening: use the company remembered on this device straight away.
+try {
+  const saved = JSON.parse(localStorage.getItem(INSTALL_CACHE) || 'null');
+  if (saved?.key) applyInstall(saved.key, saved);
+} catch { /* nothing remembered */ }
 
 /** "Acme Traders HRMS" → ["Acme Traders", "HRMS"]: the last word is set in a lighter weight. */
 export function splitName(name) {

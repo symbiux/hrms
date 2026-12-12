@@ -78,6 +78,9 @@ function liveApi() {
   // The signed-in person's company. Files they upload are saved in a folder named
   // after it, because the database only lets each company read its own folder.
   let companyId = null;
+  // The signed-in person's employee record id (HR can read everyone's alerts, so
+  // "my alerts" must filter on it).
+  let meId = null;
   return {
     mode: 'live',
     client: sb,
@@ -99,6 +102,7 @@ function liveApi() {
       if (!user) return null;
       const row = unwrap(await sb.from('employees').select('*').eq('user_id', user.id).maybeSingle());
       companyId = row?.company_id || null;
+      meId = row?.id || null;
       return row;
     },
     // What this login may use: is it the HRMS owner, and which company and feature
@@ -236,7 +240,13 @@ function liveApi() {
       unwrap(await sb.from('letterheads').delete().eq('id', 1));
       if (old?.file_path) await sb.storage.from('company-docs').remove([old.file_path]);
     },
-    async listNotifications() { return unwrap(await sb.from('notifications').select('*').order('created_at', { ascending: false }).limit(30)); },
+    // My own alerts only (newest first). HR may read the whole company's, so filter on me.
+    async listNotifications() {
+      if (!meId) await this.me();
+      return unwrap(await sb.from('notifications').select('*').eq('employee_id', meId).order('created_at', { ascending: false }).limit(40));
+    },
+    // HR and admin: every request raised and every action on it (see request_log in the database).
+    async listRequestLog({ limit = 300 } = {}) { return unwrap(await sb.from('request_log').select('*').order('created_at', { ascending: false }).limit(limit)); },
     async markNotificationsRead(ids) { if (ids.length) unwrap(await sb.from('notifications').update({ read_at: new Date().toISOString() }).in('id', ids)); },
     async listCompanyDocs() { return unwrap(await sb.from('company_documents').select('*').order('category').order('title')); },
     async uploadCompanyDoc({ file, title, category, onboarding }) {
@@ -530,6 +540,8 @@ function demoApi() {
     async removeLetterhead() { requireHr(); await wait(); db.letterhead = null; save(); },
     async listNotifications() { await wait(80); return clone((db.notes || []).filter((n) => n.employee_id === uid()).sort((a, b) => b.created_at.localeCompare(a.created_at))); },
     async markNotificationsRead(ids) { (db.notes || []).forEach((n) => { if (ids.includes(n.id)) n.read_at = new Date().toISOString(); }); save(); },
+    // Demo: no request log is kept, so the list is empty.
+    async listRequestLog() { await wait(80); return []; },
     async listCompanyDocs() { await wait(); return clone((db.companyDocs || []).map(({ data_url: _d, ...d }) => d)); },
     async uploadCompanyDoc({ file, title, category, onboarding }) {
       requireHr(); await wait();

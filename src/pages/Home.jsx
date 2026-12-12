@@ -211,7 +211,7 @@ export default function Home() {
       <ErrorNote error={att.error || leaves.error} onRetry={() => { att.reload(); leaves.reload(); }} />
       {unread.length > 0 && (
         <section className="card p-4 sm:p-5 mb-4 border-cobalt/30" aria-live="polite">
-          <div className="flex items-center justify-between gap-3 mb-2"><h2 className="section-title flex items-center gap-2"><Bell className="w-[18px] h-[18px] text-cobalt" />Updates from HR</h2>
+          <div className="flex items-center justify-between gap-3 mb-2"><h2 className="section-title flex items-center gap-2"><Bell className="w-[18px] h-[18px] text-cobalt" />New alerts</h2>
             <button className="btn-ghost !min-h-[36px] text-sm" onClick={async () => { await api.markNotificationsRead(unread.map((n) => n.id)); notes.reload(); }}>Mark as read</button></div>
           <ul className="space-y-2">{unread.slice(0, 4).map((n) => <li key={n.id} className="rounded-xl bg-surface-2 px-3.5 py-2.5"><div className="font-medium">{n.title}</div>{n.body && <div className="text-[14px] text-muted">{n.body}</div>}</li>)}</ul>
         </section>

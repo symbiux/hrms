@@ -2,6 +2,7 @@ import { NavLink, useOutlet, useLocation } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Home, CalendarDays, Plane, Wallet, UserRound, Sun, Users, Grid3x3, CheckSquare, Banknote, Settings, Briefcase, LogOut, FileText, BookOpen, Building2, UsersRound } from 'lucide-react';
 import Logo from './Logo.jsx';
+import NotificationBell from './NotificationBell.jsx';
 import { Avatar } from './ui.jsx';
 import { useApp } from './AppContext.jsx';
 import { IS_DEMO } from '../data/api.js';
@@ -78,6 +79,7 @@ function Sidebar({ me, pending, onSignOut }) {
             <div className="text-sm font-semibold truncate">{me?.full_name}</div>
             <div className="text-xs text-white/50 truncate">{isHr ? roleLabel(me?.role) : me?.designation}</div>
           </div>
+          <NotificationBell light />
           <button onClick={onSignOut} className="btn-icon !text-white/60 hover:!text-white hover:!bg-white/10" aria-label="Sign out" title="Sign out"><LogOut className="w-[18px] h-[18px]" /></button>
         </div>
       </div>
@@ -145,7 +147,10 @@ export default function Layout({ onSignOut, pending }) {
       <header className="lg:hidden sticky top-0 z-30 bg-bg/85 backdrop-blur-xl safe-top">
         <div className="flex items-center justify-between h-14 px-4 sm:px-6">
           <NavLink to="/" className="min-w-0 flex rounded-xl" aria-label="Home" title="Go to Home"><Logo size={30} className="[&>span:last-child]:text-[16px]" /></NavLink>
-          <NavLink to="/profile" aria-label="My profile"><Avatar name={me?.full_name} size={34} /></NavLink>
+          <div className="flex items-center gap-1.5">
+            <NotificationBell />
+            <NavLink to="/profile" aria-label="My profile"><Avatar name={me?.full_name} size={34} /></NavLink>
+          </div>
         </div>
       </header>
       {IS_DEMO && (
